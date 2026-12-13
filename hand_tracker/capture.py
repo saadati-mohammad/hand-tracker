@@ -7,7 +7,7 @@ import sys
 
 import cv2
 
-DEFAULT_BACKEND = cv2.CAP_DSHOW
+DEFAULT_BACKEND = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
 # DroidCam and other virtual cameras do not reliably land on index 0, and on
 # Windows a device can report isOpened() while never delivering a frame, so
 # candidates are probed with a real read() before being accepted.
