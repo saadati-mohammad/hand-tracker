@@ -1,16 +1,22 @@
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+.ruff_cache/
+.pytest_cache/
 
-# Output produced by the app
+# Local recording and demo outputs
 recordings/
 *.mp4
 *.avi
+*.wav
 landmarks-*.csv
 landmarks-*.json
 snapshot-*.png
+air-violin-session*.json
 
-# Packaging
+# Packaging and CI output
 build/
 dist/
 *.egg-info/
+qa-output/
