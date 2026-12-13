@@ -52,7 +52,7 @@ class GestureRecognizer:
 
         # OK / pinch take priority: thumb and index tips are touching, which
         # otherwise looks like a partial fist. The threshold is in palm-width
-        # units, so it must be tight — a fist also brings the curled index tip
+        # units, so it must be tight -- a fist also brings the curled index tip
         # near the thumb without the two touching.
         if pinch < 0.5:
             others = fingers - {"thumb", "index"}

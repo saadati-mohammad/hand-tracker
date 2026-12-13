@@ -1,3 +1,3 @@
-"""Real-time full-body tracking: pose, hands, face, gestures and stats."""
+"""Air Violin Studio: a webcam-controlled virtual violin."""
 
-__version__ = "1.0.0"
+__version__ = "2.1.0"
