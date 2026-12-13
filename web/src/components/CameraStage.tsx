@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { CameraError, CameraStatus, StudioMode } from "../violin/useStudio";
-import type { DetectedHand } from "../types";
+import type { DetectedHand, StickMarkers } from "../types";
 import type { IconName } from "./Icons";
 import { Icon } from "./Icons";
 
@@ -14,7 +14,7 @@ const ERROR_COPY: Record<CameraError, "unsupported" | "cameraErrorSecure" | "cam
   unknown: "cameraErrorGeneric",
 };
 
-function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, hands: DetectedHand[], showLandmarks: boolean): void {
+function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, hands: DetectedHand[], showLandmarks: boolean, markers: StickMarkers, showMarkers: boolean): void {
   const context = canvas.getContext("2d");
   if (!context) return;
   const rect = canvas.getBoundingClientRect();
@@ -27,7 +27,7 @@ function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, hands: 
   }
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
-  if (!showLandmarks || !video.videoWidth || !video.videoHeight) return;
+  if ((!showLandmarks && !showMarkers) || !video.videoWidth || !video.videoHeight) return;
 
   // Match object-fit: contain so landmark positions stay tied to the entire frame.
   const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
@@ -39,7 +39,7 @@ function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, hands: 
   // The video is CSS-mirrored by the same amount, so these landmark x values are
   // already in preview coordinates and must not be flipped again here.
   const colorFor = (index: number) => index === 0 ? "#a7f3d0" : "#88c9ff";
-  hands.forEach((hand, handIndex) => {
+  if (showLandmarks) hands.forEach((hand, handIndex) => {
     const points = hand.landmarks;
     if (points.length < 21) return;
     const color = colorFor(handIndex);
@@ -75,14 +75,44 @@ function drawOverlay(canvas: HTMLCanvasElement, video: HTMLVideoElement, hands: 
       }
     });
   });
+
+  if (showMarkers) {
+    const markerStyles: Array<[keyof StickMarkers, string, string]> = [
+      ["nut", "#00d9c2", "N"],
+      ["bridge", "#8d4dff", "B"],
+      ["bowFrog", "#ffb000", "F"],
+      ["bowTip", "#ff3f7a", "T"],
+    ];
+    markerStyles.forEach(([key, color, label]) => {
+      const marker = markers[key];
+      if (!marker) return;
+      const x = offsetX + marker.x * shownWidth;
+      const y = offsetY + marker.y * shownHeight;
+      const radius = Math.max(7, Math.min(13, width / 45));
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.fillStyle = color;
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = "#ffffff";
+      context.stroke();
+      context.fillStyle = "#10131a";
+      context.font = `700 ${Math.max(8, radius)}px system-ui`;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(label, x, y + 0.5);
+    });
+  }
 }
 
 export function CameraStage({
   videoRef,
   stream,
   hands,
+  markers,
   mirror,
   showLandmarks,
+  showMarkers,
   mode,
   status,
   error,
@@ -96,8 +126,10 @@ export function CameraStage({
   videoRef: RefObject<HTMLVideoElement | null>;
   stream: MediaStream | null;
   hands: DetectedHand[];
+  markers: StickMarkers;
   mirror: boolean;
   showLandmarks: boolean;
+  showMarkers: boolean;
   mode: StudioMode;
   status: CameraStatus;
   error: CameraError | null;
@@ -110,8 +142,10 @@ export function CameraStage({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handsRef = useRef(hands);
+  const markersRef = useRef(markers);
   const paintRef = useRef<() => void>(() => undefined);
   handsRef.current = hands;
+  markersRef.current = markers;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -120,7 +154,7 @@ export function CameraStage({
       paintRef.current = () => undefined;
       return;
     }
-    const paint = () => drawOverlay(canvas, video, handsRef.current, showLandmarks);
+    const paint = () => drawOverlay(canvas, video, handsRef.current, showLandmarks, markersRef.current, showMarkers);
     paintRef.current = paint;
     paint();
     const observer = new ResizeObserver(paint);
@@ -131,13 +165,14 @@ export function CameraStage({
       video.removeEventListener("loadedmetadata", paint);
       if (paintRef.current === paint) paintRef.current = () => undefined;
     };
-  }, [mode, showLandmarks, stream, videoRef]);
+  }, [mode, showLandmarks, showMarkers, stream, videoRef]);
 
   useEffect(() => {
     paintRef.current();
-  }, [hands]);
+  }, [hands, markers]);
 
   const connected = Boolean(stream) && status !== "error";
+  const markerCount = Object.values(markers).filter((marker) => marker !== null).length;
   const handLabel = hands.length === 0 ? t("noHands") : hands.length === 1 ? t("oneHand") : t("twoHands");
   const statusLabel = status === "ready" ? t("modelReady") : status === "loading" ? t("loadingModel") : status === "requesting" ? t("connecting") : t("cameraOff");
   const buttonLabel = status === "requesting" || status === "loading" ? t("connecting") : status === "error" ? t("restartCamera") : t("connectCamera");
@@ -207,6 +242,7 @@ export function CameraStage({
               <div className="camera-overlay-hud">
                 <div className="camera-hud-pill"><Icon name="hand" size={15} />{hands.length}/2 {t("hands")}</div>
                 <div className="camera-hud-pill camera-hud-feedback"><i className={hands.length === 2 ? "is-good" : ""} />{handLabel}</div>
+                {showMarkers && <div className="camera-hud-pill camera-marker-hud"><i className={markerCount === 4 ? "is-good" : ""} />{markerCount}/4 {t("markersFound")}</div>}
               </div>
             )}
           </>

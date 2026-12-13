@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   poseAssist: false,
   showLandmarks: true,
   touchHints: true,
+  trackingMode: "hands",
+  tonePreset: "concert",
 };
 
 export function emptyCalibration(handedness: Handedness = "right"): CalibrationProfile {
@@ -46,7 +48,7 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 }
 
 export function loadSettings(): StudioSettings {
-  const raw = readJSON<Partial<StudioSettings>>(SETTINGS_KEY, {});
+  const raw = readJSON<Partial<StudioSettings> & { stickAssist?: boolean }>(SETTINGS_KEY, {});
   const candidate = { ...DEFAULT_SETTINGS, ...raw };
   return {
     mirror: Boolean(candidate.mirror),
@@ -62,6 +64,12 @@ export function loadSettings(): StudioSettings {
     poseAssist: Boolean(candidate.poseAssist),
     showLandmarks: Boolean(candidate.showLandmarks),
     touchHints: Boolean(candidate.touchHints),
+    trackingMode: ["hands", "sticks", "hybrid"].includes(raw.trackingMode ?? "")
+      ? raw.trackingMode!
+      : raw.stickAssist ? "hybrid" : "hands",
+    tonePreset: ["concert", "warm", "bright", "folk"].includes(candidate.tonePreset ?? "")
+      ? candidate.tonePreset!
+      : "concert",
   };
 }
 
@@ -106,7 +114,17 @@ function isSavedSession(value: unknown): value is SavedSession {
     && typeof session.exercise === "string"
     && stats.every((stat) => typeof stat === "number" && Number.isFinite(stat) && stat >= 0)
     && Boolean(strings && typeof strings === "object" && !Array.isArray(strings)
-      && ["G", "D", "A", "E"].every((name) => typeof strings[name] === "number" && Number.isFinite(strings[name]) && strings[name] >= 0));
+      && ["G", "D", "A", "E"].every((name) => typeof strings[name] === "number" && Number.isFinite(strings[name]) && strings[name] >= 0))
+    && (session.recording === undefined || (Array.isArray(session.recording) && session.recording.length <= 2000
+      && session.recording.every((note) => Boolean(note && typeof note === "object"
+        && Number.isFinite(note.midi) && note.midi >= 24 && note.midi <= 108
+        && Number.isFinite(note.startedAt) && note.startedAt >= 0
+        && Number.isFinite(note.durationMs) && note.durationMs >= 0 && note.durationMs <= 120_000
+        && ["G", "D", "A", "E"].includes(note.stringName)
+        && (note.movement === undefined || (Array.isArray(note.movement) && note.movement.length <= 600
+          && note.movement.every((frame) => Boolean(frame && Number.isFinite(frame.atMs) && frame.atMs >= 0 && frame.atMs <= 120_000
+            && [-1, 0, 1].includes(frame.direction) && Number.isFinite(frame.speed) && frame.speed >= 0 && frame.speed <= 1
+            && Number.isFinite(frame.pressure) && frame.pressure >= 0 && frame.pressure <= 1))))))));
 }
 
 export function loadSessions(): SavedSession[] {
@@ -124,7 +142,8 @@ export function saveSession(session: SavedSession): SavedSession[] {
 }
 
 export function loadLanguage(): Language {
-  return readJSON<Language>(LANGUAGE_KEY, "fa") === "en" ? "en" : "fa";
+  const value = readJSON<unknown>(LANGUAGE_KEY, "fa");
+  return value === "en" || value === "es" || value === "fr" || value === "ar" || value === "fa" ? value : "fa";
 }
 
 export function saveLanguage(language: Language): void {

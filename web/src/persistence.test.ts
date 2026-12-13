@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CALIBRATION_KEY, CONSENT_KEY, LANGUAGE_KEY, SESSIONS_KEY, SETTINGS_KEY, clearStudioData, loadSessions, saveSession } from "./persistence";
+import { CALIBRATION_KEY, CONSENT_KEY, LANGUAGE_KEY, SESSIONS_KEY, SETTINGS_KEY, clearStudioData, loadSettings, loadSessions, saveSession } from "./persistence";
 import type { SavedSession } from "./types";
 
 function fakeStorage() {
@@ -15,6 +15,18 @@ function fakeStorage() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("saved studio preferences", () => {
+  it("migrates the previous marker-assist flag into hybrid tracking", () => {
+    const storage = fakeStorage();
+    vi.stubGlobal("localStorage", storage);
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ stickAssist: true, tonePreset: "warm" }));
+    expect(loadSettings().trackingMode).toBe("hybrid");
+    expect(loadSettings().tonePreset).toBe("warm");
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ trackingMode: "sticks" }));
+    expect(loadSettings().trackingMode).toBe("sticks");
+  });
+});
 
 describe("local session history", () => {
   it("clears studio data but retains the chosen interface language", () => {
@@ -50,6 +62,31 @@ describe("local session history", () => {
     saveSession(newer);
     storage.setItem("air-violin.web.sessions.v1", JSON.stringify([older, { savedAt: "invalid" }, newer]));
     expect(loadSessions()).toEqual([newer, older]);
+  });
+
+  it("stores optional note and bow-motion recordings only when their bounded data is valid", () => {
+    const storage = fakeStorage();
+    vi.stubGlobal("localStorage", storage);
+    const base: SavedSession = {
+      durationSeconds: 5,
+      bowedSeconds: 3,
+      notesPlayed: 1,
+      bowDirectionChanges: 1,
+      stringsUsed: { G: 0, D: 0, A: 1, E: 0 },
+      savedAt: "2026-12-13T12:00:00.000Z",
+      exercise: "free",
+      recording: [{
+        midi: 69,
+        startedAt: 0,
+        durationMs: 1800,
+        stringName: "A",
+        movement: [{ atMs: 0, direction: 1, speed: 0.55, pressure: 0.5 }],
+      }],
+    };
+    saveSession(base);
+    expect(loadSessions()[0].recording?.[0].movement?.[0].direction).toBe(1);
+    storage.setItem(SESSIONS_KEY, JSON.stringify([{ ...base, recording: [{ ...base.recording![0], movement: [{ atMs: 4, direction: 2, speed: 2, pressure: 0.5 }] }] }]));
+    expect(loadSessions()).toEqual([]);
   });
 
   it("caps persisted history at twenty entries", () => {

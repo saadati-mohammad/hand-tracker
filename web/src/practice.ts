@@ -2,8 +2,8 @@ import { roundTiesToEven } from "./rounding";
 
 export interface Exercise {
   key: string;
-  titleKey: "freePlay" | "openStrings" | "gMajor" | "dMajor" | "aMinor" | "chromatic";
-  descriptionKey: "exerciseFreeDescription" | "exerciseOpenDescription" | "exerciseScaleDescription" | "exerciseChromaticDescription";
+  titleKey: "freePlay" | "openStrings" | "gMajor" | "dMajor" | "aMinor" | "chromatic" | "songOde" | "songTwinkle" | "songFrere" | "songGreensleeves" | "songMary";
+  descriptionKey: "exerciseFreeDescription" | "exerciseOpenDescription" | "exerciseScaleDescription" | "exerciseChromaticDescription" | "exerciseSongDescription";
   midiNotes: readonly number[];
 }
 
@@ -14,6 +14,11 @@ export const EXERCISES: readonly Exercise[] = [
   { key: "d-major", titleKey: "dMajor", descriptionKey: "exerciseScaleDescription", midiNotes: [62, 64, 66, 67, 69, 71, 73, 74, 76] },
   { key: "a-minor", titleKey: "aMinor", descriptionKey: "exerciseScaleDescription", midiNotes: [57, 59, 60, 62, 64, 65, 67, 69] },
   { key: "chromatic", titleKey: "chromatic", descriptionKey: "exerciseChromaticDescription", midiNotes: Array.from({ length: 13 }, (_, i) => 55 + i) },
+  { key: "song:ode", titleKey: "songOde", descriptionKey: "exerciseSongDescription", midiNotes: [64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62, 64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 62, 60, 60] },
+  { key: "song:twinkle", titleKey: "songTwinkle", descriptionKey: "exerciseSongDescription", midiNotes: [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60, 67, 67, 65, 65, 64, 64, 62, 67, 67, 65, 65, 64, 64, 62, 60, 60, 67, 67, 69, 69, 67] },
+  { key: "song:frere", titleKey: "songFrere", descriptionKey: "exerciseSongDescription", midiNotes: [60, 62, 64, 60, 60, 62, 64, 60, 64, 65, 67, 64, 65, 67] },
+  { key: "song:greensleeves", titleKey: "songGreensleeves", descriptionKey: "exerciseSongDescription", midiNotes: [64, 67, 69, 71, 72, 71, 69, 66, 62, 62, 64, 66, 67, 66, 64, 64, 64, 69, 71, 72, 71, 69, 66, 62] },
+  { key: "song:mary", titleKey: "songMary", descriptionKey: "exerciseSongDescription", midiNotes: [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67, 64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 64, 62, 60] },
 ];
 
 export interface PracticeProgress {
@@ -24,10 +29,12 @@ export interface PracticeProgress {
   bestCentsError: number | null;
   bpm: number;
   metronome: boolean;
+  repeatStart: number | null;
+  repeatEnd: number | null;
 }
 
 export function createPracticeProgress(): PracticeProgress {
-  return { exercise: EXERCISES[0], targetIndex: 0, hits: 0, attempts: 0, bestCentsError: null, bpm: 72, metronome: false };
+  return { exercise: EXERCISES[0], targetIndex: 0, hits: 0, attempts: 0, bestCentsError: null, bpm: 72, metronome: false, repeatStart: null, repeatEnd: null };
 }
 
 export const PRACTICE_OBSERVATION_INTERVAL_MS = 350;
@@ -51,7 +58,13 @@ export function practiceObserve(progress: PracticeProgress, midi: number | null,
   const hit = error <= 55;
   if (hit) {
     progress.hits += 1;
-    progress.targetIndex = (progress.targetIndex + 1) % progress.exercise.midiNotes.length;
+    const nextTarget = progress.targetIndex + 1;
+    const hasValidLoop = progress.repeatStart !== null && progress.repeatEnd !== null
+      && progress.repeatStart >= 0 && progress.repeatEnd > progress.repeatStart
+      && progress.repeatEnd <= progress.exercise.midiNotes.length;
+    progress.targetIndex = hasValidLoop && (nextTarget >= progress.repeatEnd! || nextTarget < progress.repeatStart!)
+      ? progress.repeatStart!
+      : nextTarget % progress.exercise.midiNotes.length;
   }
   return hit;
 }

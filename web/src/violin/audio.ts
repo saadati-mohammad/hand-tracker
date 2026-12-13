@@ -1,4 +1,4 @@
-import type { AudioControl } from "../types";
+import type { AudioControl, TonePreset } from "../types";
 
 interface Voice {
   oscillators: OscillatorNode[];
@@ -41,6 +41,7 @@ export class BowedStringAudio {
   private secondaryMix = 0;
   private controlRevision = 0;
   private currentControl: AudioControl = { ...SILENT_CONTROL };
+  private tonePreset: TonePreset = "concert";
   private disposed = false;
 
   get available(): boolean {
@@ -49,6 +50,10 @@ export class BowedStringAudio {
 
   get state(): AudioContextState | "unsupported" {
     return this.context?.state ?? (typeof window !== "undefined" && (window.AudioContext || "webkitAudioContext" in window) ? "suspended" : "unsupported");
+  }
+
+  setTonePreset(tone: TonePreset): void {
+    this.tonePreset = tone;
   }
 
   async unlock(): Promise<void> {
@@ -159,8 +164,12 @@ export class BowedStringAudio {
     const vibratoCents = control.active ? clamp(control.vibratoCents, 0, 45) : 0;
     const vibratoRate = clamp(control.vibratoRate, 3, 8);
     const active = control.active && speed > 0;
-    const spectralTilt = 5.5 + pressure * 13 + speed * 4;
-    const weights = Array.from({ length: 16 }, (_, index) => Math.exp(-index / spectralTilt) / ((index + 1) ** 0.72));
+    const tiltScale: Record<TonePreset, number> = { concert: 1, warm: 0.76, bright: 1.24, folk: 1.08 };
+    const spectralTilt = (5.5 + pressure * 13 + speed * 4) * tiltScale[this.tonePreset];
+    const weights = Array.from({ length: 16 }, (_, index) => {
+      const folkBite = this.tonePreset === "folk" && index % 2 === 0 ? 1.09 : 1;
+      return folkBite * Math.exp(-index / spectralTilt) / ((index + 1) ** 0.72);
+    });
     const normalizer = weights.reduce((sum, weight) => sum + weight, 0) || 1;
     const secondaryTarget = secondary > 0 ? 1 : 0;
     const secondaryTau = 0.012;
@@ -169,8 +178,11 @@ export class BowedStringAudio {
     this.secondaryMix += (secondaryTarget - this.secondaryMix) * blend;
     this.lastControlTime = now;
 
+    const directionPan = clamp(control.bowDirection ?? 0, -1, 1) * 0.14;
     this.voices.forEach((voice, index) => {
       const isSecondary = index === 1;
+      const basePan = index === 0 ? -0.08 : 0.08;
+      voice.pan?.pan.setTargetAtTime(clamp(basePan + directionPan, -1, 1), now, 0.08);
       const targetFrequency = isSecondary && secondary > 0 ? secondary : primary;
       const voiceMix = isSecondary ? 0.34 * this.secondaryMix : 1 - 0.34 * this.secondaryMix;
       const targetGain = active

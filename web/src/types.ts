@@ -1,8 +1,38 @@
 export type Vec2 = readonly [number, number];
 export type HandSide = "Left" | "Right";
 export type Handedness = "right" | "left";
-export type Language = "fa" | "en";
+export type Language = "fa" | "en" | "es" | "fr" | "ar";
 export type CameraFacing = "user" | "environment";
+export type TonePreset = "concert" | "warm" | "bright" | "folk";
+export type TrackingMode = "hands" | "sticks" | "hybrid";
+
+export interface MarkerPoint {
+  x: number;
+  y: number;
+  confidence: number;
+}
+
+export interface StickMarkers {
+  nut: MarkerPoint | null;
+  bridge: MarkerPoint | null;
+  bowFrog: MarkerPoint | null;
+  bowTip: MarkerPoint | null;
+}
+
+export interface RecordedMovement {
+  atMs: number;
+  direction: -1 | 0 | 1;
+  speed: number;
+  pressure: number;
+}
+
+export interface RecordedNote {
+  midi: number;
+  startedAt: number;
+  durationMs: number;
+  stringName: string;
+  movement?: RecordedMovement[];
+}
 
 export interface Landmark {
   x: number;
@@ -26,6 +56,7 @@ export interface PoseWrists {
 export interface VisionSnapshot {
   hands: DetectedHand[];
   pose: PoseWrists | null;
+  markers: StickMarkers;
   fps: number;
   timestamp: number;
 }
@@ -53,6 +84,8 @@ export interface StudioSettings {
   poseAssist: boolean;
   showLandmarks: boolean;
   touchHints: boolean;
+  trackingMode: TrackingMode;
+  tonePreset: TonePreset;
 }
 
 export interface FingerNote {
@@ -100,6 +133,7 @@ export interface AudioControl {
   secondaryFrequency: number;
   active: boolean;
   bowSpeed: number;
+  bowDirection?: number;
   pressureProxy: number;
   vibratoCents: number;
   vibratoRate: number;
@@ -118,4 +152,5 @@ export interface SessionStats {
 export interface SavedSession extends SessionStats {
   savedAt: string;
   exercise: string;
+  recording?: RecordedNote[];
 }

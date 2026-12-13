@@ -2,6 +2,7 @@ import { copy, type CopyKey } from "../i18n";
 import type { CameraStatus, StudioMode } from "../violin/useStudio";
 import type { Language } from "../types";
 import { Icon } from "./Icons";
+import { LanguagePicker } from "./LanguagePicker";
 
 export function TopBar({ language, onLanguage, status, mode, onHome, onInstall, installAvailable }: {
   language: Language;
@@ -27,7 +28,7 @@ export function TopBar({ language, onLanguage, status, mode, onHome, onInstall, 
       <div className="studio-topbar-actions">
         <span className={`status-pill status-${status}`}><i />{statusText}</span>
         {installAvailable && <button className="topbar-icon-button" onClick={onInstall} aria-label={t("install")}><Icon name="phone" size={17} /></button>}
-        <button className="language-switch language-switch-studio" onClick={() => onLanguage(language === "fa" ? "en" : "fa")} aria-label={language === "fa" ? t("switchToEnglish") : t("switchToPersian")}><Icon name="globe" size={16} />{t("language")}</button>
+        <LanguagePicker language={language} onLanguage={onLanguage} studio />
       </div>
     </header>
   );

@@ -11,6 +11,7 @@ import type {
   PerformanceState,
   PoseWrists,
   StudioSettings,
+  TrackingMode,
   Vec2,
 } from "../types";
 import { midiName, midiToHz } from "../practice";
@@ -307,6 +308,7 @@ export class BowMotionTracker {
   private previousSpeed = 0;
   private direction = 0;
   private lastMotionTime: number | null = null;
+  private lastSource: "marker" | "hand" | "pose" | "hybrid" | null = null;
 
   constructor(smoothing = 0.42, movementThreshold = 0.065) {
     this.smoothing = clamp(smoothing, 0, 0.95);
@@ -320,31 +322,68 @@ export class BowMotionTracker {
     this.previousSpeed = 0;
     this.direction = 0;
     this.lastMotionTime = null;
+    this.lastSource = null;
   }
 
-  update(hand: DetectedHand | null, profile: CalibrationProfile, now: number, pose: PoseWrists | null, side: HandSide): BowMovement {
+  update(
+    hand: DetectedHand | null,
+    profile: CalibrationProfile,
+    now: number,
+    pose: PoseWrists | null,
+    side: HandSide,
+    markerPoint: { x: number; y: number; confidence: number } | null = null,
+    trackingMode: TrackingMode = "hybrid",
+  ): BowMovement {
     const handOk = validHand(hand);
+    const markerOk = Boolean(markerPoint && Number.isFinite(markerPoint.confidence) && markerPoint.confidence >= 0.2);
     const posePoint = pose?.[side === "Left" ? "left" : "right"] ?? null;
     const poseVisibility = posePoint?.visibility ?? 1;
     const usablePose = Boolean(posePoint && Number.isFinite(poseVisibility) && poseVisibility >= 0.35);
     const wristPoseConfidence = usablePose ? clamp(poseVisibility, 0, 1) * 0.72 : 0;
     const normalizedPose = usablePose ? posePoint : null;
-    if (!handOk && !normalizedPose) {
+    if (!handOk && !normalizedPose && !markerOk) {
       this.reset();
       return emptyBowMovement();
     }
 
     const handPoint = handOk ? point(hand!.landmarks[0]) : null;
-    const wrist: Vec2 = handPoint && normalizedPose
-      ? [0.78 * handPoint[0] + 0.22 * normalizedPose.x, 0.78 * handPoint[1] + 0.22 * normalizedPose.y]
-      : handPoint ?? [normalizedPose!.x, normalizedPose!.y];
+    let source: "marker" | "hand" | "pose" | "hybrid";
+    let wrist: Vec2;
+    if (markerOk && trackingMode === "hybrid" && handPoint) {
+      source = "hybrid";
+      wrist = [0.82 * markerPoint!.x + 0.18 * handPoint[0], 0.82 * markerPoint!.y + 0.18 * handPoint[1]];
+    } else if (markerOk) {
+      source = "marker";
+      wrist = [markerPoint!.x, markerPoint!.y];
+    } else if (handPoint && normalizedPose) {
+      source = "hand";
+      wrist = [0.78 * handPoint[0] + 0.22 * normalizedPose.x, 0.78 * handPoint[1] + 0.22 * normalizedPose.y];
+    } else if (handPoint) {
+      source = "hand";
+      wrist = handPoint;
+    } else {
+      source = "pose";
+      wrist = [normalizedPose!.x, normalizedPose!.y];
+    }
     const { start, end, calibrated } = virtualBowAxis(profile);
     const [ux, uy, axisLength] = unitAxis(start, end);
     const position = wrist[0] * ux + wrist[1] * uy;
-    let confidence = handOk ? handConfidence(hand) : wristPoseConfidence;
-    if (handOk && normalizedPose) confidence = Math.min(1, 0.82 * confidence + 0.18 * wristPoseConfidence);
+    let confidence = markerOk ? clamp(markerPoint!.confidence, 0, 1) : handOk ? handConfidence(hand) : wristPoseConfidence;
+    if (source === "hybrid" && handOk) confidence = Math.min(1, 0.82 * confidence + 0.18 * handConfidence(hand));
+    else if (handOk && normalizedPose && !markerOk) confidence = Math.min(1, 0.82 * confidence + 0.18 * wristPoseConfidence);
     if (!calibrated) confidence *= 0.7;
 
+    const sourceChanged = this.lastSource !== null && source !== this.lastSource;
+    this.lastSource = source;
+    if (sourceChanged) {
+      this.lastTime = now;
+      this.lastPosition = position;
+      this.speed = 0;
+      this.previousSpeed = 0;
+      this.direction = 0;
+      this.lastMotionTime = null;
+      return { ...emptyBowMovement(), confidence };
+    }
     if (this.lastTime === null || this.lastPosition === null) {
       this.lastTime = now;
       this.lastPosition = position;
@@ -367,8 +406,8 @@ export class BowMotionTracker {
     this.speed = this.smoothing * this.speed + (1 - this.smoothing) * velocity;
     if (Math.abs(delta) / Math.max(axisLength, 1e-6) >= 0.0025 && rawDirection) this.direction = rawDirection;
 
-    let pressure = 0.45;
-    if (handOk) {
+    let pressure = markerOk ? 0.55 : 0.45;
+    if (handOk && !markerOk) {
       const palmWidth = Math.max(distance(point(hand!.landmarks[5]), point(hand!.landmarks[17])), 1e-5);
       const pinchRatio = distance(point(hand!.landmarks[4]), point(hand!.landmarks[8])) / palmWidth;
       pressure = clamp((1.25 - pinchRatio) / 1.05, 0.15, 1);
@@ -485,6 +524,7 @@ export class MusicController {
       secondaryFrequency: secondaryMidi !== null && playing ? midiToHz(secondaryMidi) : 0,
       active: playing,
       bowSpeed: playing ? bow.speed : 0,
+      bowDirection: playing ? bow.direction : 0,
       pressureProxy: bow.pressureProxy,
       vibratoCents: playing && finger ? finger.vibratoCents : 0,
       vibratoRate: playing && finger ? finger.vibratoRate : 5,

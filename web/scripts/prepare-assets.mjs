@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -12,9 +12,12 @@ const wasmVersion = "1.4.0";
 const wasmTarget = join(publicRoot, "wasm", `tasks-vision-${wasmVersion}`);
 const modelTarget = join(publicRoot, "models");
 
+// Drop stale loader files from previous builds so public assets match the
+// module-worker-compatible files selected by FilesetResolver.
+await rm(wasmTarget, { recursive: true, force: true });
 await Promise.all([mkdir(wasmTarget, { recursive: true }), mkdir(modelTarget, { recursive: true })]);
 
-for (const file of ["vision_wasm_internal.js", "vision_wasm_internal.wasm"]) {
+for (const file of ["vision_wasm_module_internal.js", "vision_wasm_module_internal.wasm"]) {
   await copyFile(join(wasmSource, file), join(wasmTarget, file));
 }
 

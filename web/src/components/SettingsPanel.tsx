@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
-import type { CameraFacing, StudioSettings } from "../types";
+import type { CameraFacing, StickMarkers, StudioSettings } from "../types";
 import type { CameraStatus } from "../violin/useStudio";
 import { Icon } from "./Icons";
 
@@ -33,11 +33,12 @@ function ToggleSetting({ label, description, checked, onChange }: { label: strin
   );
 }
 
-export function SettingsPanel({ settings, status, poseLoading, poseEnabled, t, update, switchCamera, onTestSound, onClearData }: {
+export function SettingsPanel({ settings, status, poseLoading, poseEnabled, markers, t, update, switchCamera, onTestSound, onClearData }: {
   settings: StudioSettings;
   status: CameraStatus;
   poseLoading: boolean;
   poseEnabled: boolean;
+  markers: StickMarkers;
   t: (key: string) => string;
   update: (patch: Partial<StudioSettings>) => void;
   switchCamera: (facing: CameraFacing) => void;
@@ -74,6 +75,7 @@ export function SettingsPanel({ settings, status, poseLoading, poseEnabled, t, u
           <RangeSetting label={t("reverb")} value={settings.reverb} min={0} max={0.8} step={0.01} valueLabel={`${Math.round(settings.reverb * 100)}%`} onChange={(reverb) => update({ reverb })} color="lavender" />
           <RangeSetting label={t("masterTuning")} value={settings.tuningCents} min={-100} max={100} step={1} valueLabel={`${settings.tuningCents > 0 ? "+" : ""}${settings.tuningCents}¢`} onChange={(tuningCents) => update({ tuningCents })} color="amber" />
           <div className="select-setting"><label htmlFor="tuning-select">{t("tuning")}</label><select id="tuning-select" value={settings.tuningPreset} onChange={(event) => update({ tuningPreset: event.currentTarget.value as StudioSettings["tuningPreset"] })}><option value="standard">{t("standardTuning")}</option><option value="down">{t("downTuning")}</option><option value="eb-flat">{t("ebTuning")}</option></select></div>
+          <div className="select-setting"><label htmlFor="tone-preset">{t("tonePreset")}</label><select id="tone-preset" value={settings.tonePreset} onChange={(event) => update({ tonePreset: event.currentTarget.value as StudioSettings["tonePreset"] })}><option value="concert">{t("toneConcert")}</option><option value="warm">{t("toneWarm")}</option><option value="bright">{t("toneBright")}</option><option value="folk">{t("toneFolk")}</option></select></div>
           <button className="button button-outline sound-test-button" onClick={onTestSound}><Icon name="wave" size={16} />{t("soundTest")}</button>
         </div>
 
@@ -82,6 +84,17 @@ export function SettingsPanel({ settings, status, poseLoading, poseEnabled, t, u
           <RangeSetting label={t("sensitivity")} value={settings.sensitivity} min={0} max={1} step={0.01} valueLabel={`${Math.round(settings.sensitivity * 100)}%`} onChange={(sensitivity) => update({ sensitivity })} />
           <div className="settings-divider" />
           <ToggleSetting label={t("poseAssist")} description={t("poseDescription")} checked={settings.poseAssist} onChange={(poseAssist) => update({ poseAssist })} />
+          <div className="settings-divider" />
+          <div className="select-setting tracking-mode-setting"><label htmlFor="tracking-mode">{t("trackingMode")}</label><select id="tracking-mode" value={settings.trackingMode} onChange={(event) => update({ trackingMode: event.currentTarget.value as StudioSettings["trackingMode"] })}><option value="hands">{t("trackingHands")}</option><option value="sticks">{t("trackingSticks")}</option><option value="hybrid">{t("trackingHybrid")}</option></select></div>
+          <p className="settings-hint">{t(settings.trackingMode === "hands" ? "trackingHandsDescription" : settings.trackingMode === "sticks" ? "trackingSticksDescription" : "trackingHybridDescription")}</p>
+          {settings.trackingMode !== "hands" && <div className="marker-quality-list" aria-label={t("trackingMode")}>
+            {([ ["nut", "markerNut"], ["bridge", "markerBridge"], ["bowFrog", "markerBowFrog"], ["bowTip", "markerBowTip"] ] as const).map(([key, label]) => {
+              const marker = markers[key];
+              return <div className="marker-quality-row" key={key}><span className={`marker-quality-dot marker-${key}`} /><span>{t(label)}</span><strong>{marker ? `${Math.round(marker.confidence * 100)}%` : t("markerLooking")}</strong></div>;
+            })}
+            <p>{t("stickFallback")}</p>
+            <a className="marker-print-link" href="/stick-markers.svg" target="_blank" rel="noreferrer"><Icon name="external" size={15} />{t("printMarkers")}</a>
+          </div>}
           {poseLoading && <p className="pose-note"><span className="loading-spinner loading-spinner-small" />{t("poseLoading")}</p>}
           {!poseLoading && <p className="pose-note"><Icon name={poseEnabled ? "check" : "hand"} size={15} />{poseEnabled ? t("poseOn") : t("poseOff")}</p>}
           <ToggleSetting label={t("showLandmarks")} checked={settings.showLandmarks} onChange={(showLandmarks) => update({ showLandmarks })} />

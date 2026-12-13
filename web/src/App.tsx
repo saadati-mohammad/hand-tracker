@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
 import { CalibrationPanel } from "./components/CalibrationPanel";
 import { CameraStage } from "./components/CameraStage";
+import { ExplorePanel } from "./components/ExplorePanel";
 import { Icon, type IconName } from "./components/Icons";
 import { InstrumentDiagram } from "./components/InstrumentDiagram";
 import { Landing } from "./components/Landing";
@@ -11,12 +12,13 @@ import { TouchBoard } from "./components/TouchBoard";
 import { TopBar } from "./components/TopBar";
 import { copy, type CopyKey } from "./i18n";
 import { loadLanguage, saveLanguage } from "./persistence";
-import { createPracticeProgress, EXERCISES, practiceObservationDelay, practiceObserve, type PracticeProgress } from "./practice";
-import type { Language } from "./types";
+import { createPracticeProgress, EXERCISES, practiceObservationDelay, practiceObserve, type Exercise, type PracticeProgress } from "./practice";
+import type { Language, RecordedNote } from "./types";
 import { TUNINGS } from "./violin/geometry";
 import { useStudio } from "./violin/useStudio";
+import { useJam } from "./violin/useJam";
 
-export type StudioTab = "live" | "practice" | "calibrate" | "settings";
+export type StudioTab = "live" | "practice" | "discover" | "calibrate" | "settings";
 
 type Screen = "home" | "studio";
 
@@ -31,19 +33,23 @@ function noteStatusKey(status: string): CopyKey {
 const NAV: Array<{ id: StudioTab; icon: IconName; label: CopyKey }> = [
   { id: "live", icon: "music", label: "live" },
   { id: "practice", icon: "practice", label: "practice" },
+  { id: "discover", icon: "sparkles", label: "discover" },
   { id: "calibrate", icon: "calibrate", label: "calibrate" },
   { id: "settings", icon: "settings", label: "settings" },
 ];
 
-function LivePanel({ studio, t, language, onTab }: {
+function LivePanel({ studio, t, language, onTab, onShare }: {
   studio: ReturnType<typeof useStudio>;
   t: (key: string) => string;
   language: Language;
   onTab: (tab: StudioTab) => void;
+  onShare: () => void;
 }) {
   const state = studio.performance;
   const playing = state.playing;
   const quality = Math.round(state.trackingQuality * 100);
+  const visibleMarkers = Object.values(studio.vision.markers).filter((marker) => marker !== null);
+  const markerQuality = visibleMarkers.length ? Math.round(visibleMarkers.reduce((sum, marker) => sum + (marker?.confidence ?? 0), 0) / visibleMarkers.length * 100) : 0;
   return (
     <section className="live-panel panel-section">
       <div className="panel-section-heading panel-section-heading-compact">
@@ -69,9 +75,22 @@ function LivePanel({ studio, t, language, onTab }: {
         </div>
       </div>
 
+      <div className="take-actions" aria-label={t("recordTake")}>
+        <div className="take-record-row">
+          <button className={`button button-small ${studio.recordingEnabled ? "button-recording" : "button-outline"}`} aria-pressed={studio.recordingEnabled} onClick={studio.toggleRecording}><Icon name={studio.recordingEnabled ? "stop" : "note"} size={15} />{studio.recordingEnabled ? t("stopRecording") : t("recordTake")}</button>
+          <span className={studio.recordingEnabled ? "recording-status is-recording" : "recording-status"}>{studio.recordingEnabled ? t("recordingOn") : t("recordingOff")}</span>
+        </div>
+        <div className="take-button-row">
+          {studio.isReplaying ? <button className="button button-quiet button-small" onClick={studio.stopReplay}><Icon name="stop" size={14} />{t("stopReplay")}</button> : <button className="button button-quiet button-small" disabled={!studio.recording.length || studio.recordingEnabled} onClick={() => void studio.replayRecording(studio.recording)}><Icon name="play" size={14} />{t("replayTake")}</button>}
+          <button className="button button-quiet button-small" disabled={studio.sessionStats.notesPlayed === 0} onClick={onShare}><Icon name="external" size={14} />{t("shareSession")}</button>
+        </div>
+        <p>{t("shareConsentNote")}</p>
+      </div>
+
       <div className="live-readouts">
         <div className="readout-card"><span className="readout-icon readout-mint"><Icon name="target" size={16} /></span><div><small>{t("trackingQuality")}</small><strong>{quality}%</strong></div><div className="mini-progress"><span style={{ width: `${quality}%` }} /></div></div>
         <div className="readout-card"><span className="readout-icon readout-lilac"><Icon name="wave" size={16} /></span><div><small>{t("vibrato")}</small><strong>{state.vibratoCents >= 5 ? `${Math.round(state.vibratoCents)}¢` : "—"}</strong></div></div>
+        {studio.settings.trackingMode !== "hands" && <div className="readout-card marker-readout"><span className="readout-icon readout-blue"><Icon name="target" size={16} /></span><div><small>{t("markerTrackingQuality")}</small><strong>{visibleMarkers.length}/4 · {markerQuality}%</strong></div></div>}
       </div>
 
       <InstrumentDiagram performance={state} settings={studio.settings} t={t} />
@@ -83,7 +102,7 @@ function LivePanel({ studio, t, language, onTab }: {
 
       <button className="button button-outline button-full practice-cta" onClick={() => onTab("practice")}><Icon name="practice" size={17} />{t("practice")}<Icon name="arrow" size={16} /></button>
       <SessionStrip stats={studio.sessionStats} t={t} />
-      <RecentSessions sessions={studio.sessions} t={t} language={language} />
+      <RecentSessions sessions={studio.sessions} t={t} language={language} onReplay={studio.replayRecording} />
       {language === "fa" && <span className="language-note" aria-hidden="true">AIR VIOLIN · ON-DEVICE MUSIC</span>}
     </section>
   );
@@ -99,10 +118,11 @@ function SessionStrip({ stats, t }: { stats: ReturnType<typeof useStudio>["sessi
   );
 }
 
-function RecentSessions({ sessions, t, language }: {
+function RecentSessions({ sessions, t, language, onReplay }: {
   sessions: ReturnType<typeof useStudio>["sessions"];
   t: (key: string) => string;
   language: Language;
+  onReplay: (recording: RecordedNote[]) => void;
 }) {
   const recent = sessions.slice(0, 3);
   return (
@@ -115,11 +135,14 @@ function RecentSessions({ sessions, t, language }: {
           {recent.map((session, index) => {
             const exercise = EXERCISES.find((item) => item.key === session.exercise);
             const date = new Date(session.savedAt);
-            const dateLabel = Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(language === "fa" ? "fa-IR" : "en-GB", { month: "short", day: "numeric" }).format(date);
+            const locale = { fa: "fa-IR", ar: "ar", es: "es-ES", fr: "fr-FR", en: "en-GB" }[language];
+            const dateLabel = Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(date);
+            const recordedNotes = session.recording;
             return (
               <li key={`${session.savedAt}-${index}`}>
                 <div className="recent-session-top"><span>{exercise ? t(exercise.titleKey) : session.exercise}</span><time>{dateLabel}</time></div>
                 <div className="recent-session-stats"><strong>{session.notesPlayed} {t("sessionNotes")}</strong><span>{session.bowedSeconds.toFixed(1)}s {t("bowedTime")}</span></div>
+                {recordedNotes?.length ? <button className="text-button recent-session-replay" onClick={() => onReplay(recordedNotes)}><Icon name="play" size={13} />{t("replayTake")}</button> : null}
               </li>
             );
           })}
@@ -130,10 +153,40 @@ function RecentSessions({ sessions, t, language }: {
 }
 
 function PrivacyDialog({ t, onClose }: { t: (key: string) => string; onClose: () => void }) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    return () => previousFocus?.focus();
+  }, []);
+
+  const handleDialogKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+
+    const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+    );
+    const first = focusable.item(0);
+    const last = focusable.item(focusable.length - 1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
+
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="privacy-dialog" role="dialog" aria-modal="true" aria-labelledby="privacy-dialog-title" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
-        <button className="dialog-close" onClick={onClose} aria-label={t("close")}><Icon name="close" size={19} /></button>
+      <section className="privacy-dialog" role="dialog" aria-modal="true" aria-labelledby="privacy-dialog-title" onKeyDown={handleDialogKeyDown}>
+        <button ref={closeButtonRef} className="dialog-close" onClick={onClose} aria-label={t("close")}><Icon name="close" size={19} /></button>
         <span className="dialog-shield"><Icon name="shield" size={26} /></span>
         <p className="eyebrow">{t("privacy")}</p>
         <h2 id="privacy-dialog-title">{t("consentTitle")}</h2>
@@ -158,7 +211,8 @@ function Toast({ message, onClose, t }: { message: string; onClose: () => void; 
 }
 
 export default function App() {
-  const studio = useStudio();
+  const jam = useJam();
+  const studio = useStudio(jam.send);
   const [screen, setScreen] = useState<Screen>("home");
   const [tab, setTab] = useState<StudioTab>("live");
   const [language, setLanguage] = useState<Language>(() => loadLanguage());
@@ -172,6 +226,13 @@ export default function App() {
   const practiceObservationTimer = useRef<number | null>(null);
   const lastPracticeObservationAt = useRef(Number.NEGATIVE_INFINITY);
 
+  useEffect(() => {
+    if (jam.role === "guest" && jam.responseLink) {
+      setScreen("studio");
+      setTab("discover");
+    }
+  }, [jam.role, jam.responseLink]);
+
   const clearPracticeObservation = useCallback(() => {
     pendingPracticeMidi.current = null;
     if (practiceObservationTimer.current !== null) {
@@ -184,7 +245,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.documentElement.dir = language === "fa" ? "rtl" : "ltr";
+    document.documentElement.dir = language === "fa" || language === "ar" ? "rtl" : "ltr";
     document.title = t("appTitle");
     try {
       saveLanguage(language);
@@ -240,6 +301,11 @@ export default function App() {
     practiceRef.current = next;
     setPractice(next);
   }, [clearPracticeObservation]);
+
+  const chooseExercise = useCallback((exercise: Exercise) => {
+    changePractice({ ...practiceRef.current, exercise, targetIndex: 0, hits: 0, attempts: 0, bestCentsError: null, repeatStart: null, repeatEnd: null });
+    setTab("practice");
+  }, [changePractice]);
 
   useEffect(() => {
     if (practice.exercise.key !== "open") return;
@@ -304,6 +370,31 @@ export default function App() {
     void studio.installApp();
   }, [studio]);
 
+  const shareSession = useCallback(async () => {
+    const stats = studio.sessionStats;
+    if (stats.notesPlayed === 0) return;
+    const summary = `${t("brandShort")} · ${stats.notesPlayed} ${t("sessionNotes")} · ${stats.bowedSeconds.toFixed(1)}s ${t("bowedTime")} · ${stats.bowDirectionChanges} ${t("strokes")}`;
+    try {
+      if (navigator.share) await navigator.share({ title: t("brandShort"), text: summary });
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(summary);
+      else {
+        const field = document.createElement("textarea");
+        field.value = summary;
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        if (!copied) throw new Error("Clipboard unavailable");
+      }
+      setToast(t("shareDone"));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setToast(t("shareFailed"));
+    }
+  }, [studio.sessionStats, t]);
+
   const onClearData = useCallback(() => {
     studio.eraseLocalData();
     setToast(t("dataCleared"));
@@ -350,8 +441,10 @@ export default function App() {
                   videoRef={studio.videoRef}
                   stream={studio.stream}
                   hands={studio.vision.hands}
+                  markers={studio.vision.markers}
                   mirror={studio.settings.mirror}
                   showLandmarks={studio.settings.showLandmarks}
+                  showMarkers={studio.settings.trackingMode !== "hands"}
                   mode={studio.mode}
                   status={studio.cameraStatus}
                   error={studio.cameraError}
@@ -371,10 +464,11 @@ export default function App() {
               </div>
 
               <div className="studio-control-column">
-                {tab === "live" && <LivePanel studio={studio} t={t} language={language} onTab={selectTab} />}
+                {tab === "live" && <LivePanel studio={studio} t={t} language={language} onTab={selectTab} onShare={() => void shareSession()} />}
                 {tab === "practice" && <PracticePanel progress={practice} language={language} currentNote={studio.performance.noteLabel} onChange={(next) => { if (next.metronome && !practice.metronome) void studio.unlockAudio(); changePractice(next); }} />}
-                {tab === "calibrate" && <CalibrationPanel profile={studio.calibration} ready={studio.calibrationComplete} cameraReady={studio.cameraStatus === "ready" && studio.mode === "air"} t={t} onCapture={studio.captureCalibration} onClear={studio.clearCalibration} />}
-                {tab === "settings" && <SettingsPanel settings={studio.settings} status={studio.cameraStatus} poseLoading={studio.poseLoading} poseEnabled={studio.poseEnabled} t={t} update={studio.updateSettings} switchCamera={studio.switchCamera} onTestSound={studio.testSound} onClearData={onClearData} />}
+                {tab === "discover" && <ExplorePanel sessions={studio.sessions} stats={studio.sessionStats} t={t} onPractice={chooseExercise} jam={jam} />}
+                {tab === "calibrate" && <CalibrationPanel profile={studio.calibration} ready={studio.calibrationComplete} cameraReady={studio.cameraStatus === "ready" && studio.mode === "air"} stickAssist={studio.settings.trackingMode !== "hands"} markers={studio.vision.markers} t={t} onCapture={studio.captureCalibration} onClear={studio.clearCalibration} />}
+                {tab === "settings" && <SettingsPanel settings={studio.settings} status={studio.cameraStatus} poseLoading={studio.poseLoading} poseEnabled={studio.poseEnabled} markers={studio.vision.markers} t={t} update={studio.updateSettings} switchCamera={studio.switchCamera} onTestSound={studio.testSound} onClearData={onClearData} />}
               </div>
             </div>
 

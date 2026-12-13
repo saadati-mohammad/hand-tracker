@@ -1,6 +1,7 @@
 import { copy, type CopyKey } from "../i18n";
 import type { Language } from "../types";
 import { Icon } from "./Icons";
+import { LanguagePicker } from "./LanguagePicker";
 
 function HeroArtwork({ t }: { t: (key: CopyKey) => string }) {
   return (
@@ -89,9 +90,7 @@ export function Landing({
           <button className="nav-link" onClick={onPrivacy}><Icon name="shield" size={16} />{t("privacy")}</button>
         </nav>
         <div className="site-actions">
-          <button className="language-switch" onClick={() => onLanguage(language === "fa" ? "en" : "fa")} aria-label={language === "fa" ? t("switchToEnglish") : t("switchToPersian")}>
-            <Icon name="globe" size={16} />{t("language")}
-          </button>
+          <LanguagePicker language={language} onLanguage={onLanguage} />
           {installAvailable && <button className="button button-outline button-small install-top" onClick={onInstall}><Icon name="phone" size={15} />{t("install")}</button>}
           <button className="button button-outline button-small header-start" onClick={onStartCamera}>{t("studio")}<Icon name="arrow" size={16} /></button>
         </div>

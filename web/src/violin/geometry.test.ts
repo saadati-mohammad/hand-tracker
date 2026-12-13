@@ -91,6 +91,21 @@ describe("bow and audio control", () => {
     expect(second.confidence).toBeGreaterThan(0.8);
   });
 
+  it("soft-resets bow velocity when a stick marker disappears and falls back to hand tracking", () => {
+    const profile = profileReady();
+    const tracker = new BowMotionTracker();
+    const marker = (x: number) => ({ x, y: 0.75, confidence: 0.95 });
+    tracker.update(handAt(0.2, 0.75, "Right"), profile, 1, null, "Right", marker(0.2), "hybrid");
+    const markerStroke = tracker.update(handAt(0.4, 0.75, "Right"), profile, 1.1, null, "Right", marker(0.4), "hybrid");
+    expect(markerStroke.active).toBe(true);
+    const fallback = tracker.update(handAt(0.68, 0.75, "Right"), profile, 1.14, null, "Right", null, "hybrid");
+    expect(fallback.active).toBe(false);
+    expect(fallback.speed).toBe(0);
+    const nextHandStroke = tracker.update(handAt(0.78, 0.75, "Right"), profile, 1.2, null, "Right", null, "hybrid");
+    expect(nextHandStroke.active).toBe(true);
+    expect(nextHandStroke.direction).toBe(1);
+  });
+
   it("requires a moving bow for audible play and applies the saved tuning offset", () => {
     const controller = new MusicController();
     const finger = {

@@ -8,8 +8,9 @@ describe("browser practice targets", () => {
     expect(practiceObservationDelay(1_050, 700)).toBe(0);
   });
 
-  it("keeps the six desktop exercise paths and their MIDI sequences", () => {
-    expect(EXERCISES.map(({ key }) => key)).toEqual(["free", "open", "g-major", "d-major", "a-minor", "chromatic"]);
+  it("keeps the six core exercise paths and adds public-domain song arrangements", () => {
+    expect(EXERCISES.slice(0, 6).map(({ key }) => key)).toEqual(["free", "open", "g-major", "d-major", "a-minor", "chromatic"]);
+    expect(EXERCISES.filter(({ key }) => key.startsWith("song:")).map(({ key }) => key)).toEqual(["song:ode", "song:twinkle", "song:frere", "song:greensleeves", "song:mary"]);
     expect(EXERCISES.find(({ key }) => key === "open")?.midiNotes).toEqual([55, 62, 69, 76]);
     expect(EXERCISES.find(({ key }) => key === "g-major")?.midiNotes).toEqual([55, 57, 59, 60, 62, 64, 66, 67, 69]);
     expect(EXERCISES.find(({ key }) => key === "d-major")?.midiNotes).toEqual([62, 64, 66, 67, 69, 71, 73, 74, 76]);
@@ -31,6 +32,15 @@ describe("browser practice targets", () => {
     expect(miss.hits).toBe(0);
     expect(miss.attempts).toBe(1);
     expect(practiceTarget(miss)).toBe(55);
+  });
+
+  it("repeats a selected difficult phrase instead of advancing past it", () => {
+    const exercise = EXERCISES.find(({ key }) => key === "song:ode")!;
+    const loop = { ...createPracticeProgress(), exercise, targetIndex: 5, repeatStart: 2, repeatEnd: 6 };
+    expect(practiceTarget(loop)).toBe(exercise.midiNotes[5]);
+    expect(practiceObserve(loop, exercise.midiNotes[5], true)).toBe(true);
+    expect(loop.targetIndex).toBe(2);
+    expect(practiceTarget(loop)).toBe(exercise.midiNotes[2]);
   });
 
   it("does not score inactive or free-play observations", () => {

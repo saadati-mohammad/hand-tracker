@@ -5,7 +5,7 @@ export type IconName =
   | "settings" | "music" | "practice" | "calibrate" | "volume" | "volume-off" | "touch"
   | "check" | "globe" | "wave" | "mic-off" | "rotate" | "home" | "note" | "metronome"
   | "target" | "refresh" | "chevron" | "hand" | "lock" | "phone" | "laptop" | "play"
-  | "stop" | "close" | "sun" | "sparkles" | "clock" | "chart" | "camera-off" | "external";
+  | "stop" | "close" | "sun" | "sparkles" | "clock" | "chart" | "camera-off" | "external" | "info";
 
 const glyphs: Record<IconName, ReactNode> = {
   air: <><path d="M4 8h10a3 3 0 1 0-3-3"/><path d="M3 12h14a3 3 0 1 1-3 3"/><path d="M5 16h4"/></>,
@@ -46,6 +46,7 @@ const glyphs: Record<IconName, ReactNode> = {
   chart: <><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 6-7"/></>,
   "camera-off": <><path d="m2 2 20 20"/><path d="M10 6h4l1.5 2H19a2 2 0 0 1 2 2v5M5 8h3"/><path d="M3 10v7a2 2 0 0 0 2 2h11"/><path d="M10 12.5a3.5 3.5 0 0 1 4.9 4.9"/></>,
   external: <><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></>,
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

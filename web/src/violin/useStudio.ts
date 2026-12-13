@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AudioControl, CalibrationAnchor, CalibrationProfile, CameraFacing, DetectedHand, PerformanceState, SavedSession, SessionStats, StudioSettings, VisionSnapshot } from "../types";
+import type { AudioControl, BowMovement, CalibrationAnchor, CalibrationProfile, CameraFacing, DetectedHand, FingerNote, MarkerPoint, PerformanceState, RecordedNote, SavedSession, SessionStats, StickMarkers, StudioSettings, VisionSnapshot } from "../types";
 import { BowMotionTracker, calibrationComplete, captureAnchor, emptyBowMovement, emptyPerformanceState, FingerboardInterpreter, handForSide, MusicController, bowHandSide, violinHandSide, TUNINGS, touchMidi } from "./geometry";
 import { midiName, midiToHz } from "../practice";
 import { BowedStringAudio } from "./audio";
 import { DEFAULT_SETTINGS, emptyCalibration, clearStudioData, loadCalibration, loadSessions, loadSettings, saveCalibration, saveSession, saveSettings } from "../persistence";
 import type { WorkerInput, WorkerOutput } from "../vision/protocol";
+import { emptyStickMarkers } from "../vision/markers";
+import type { JamPerformancePacket } from "./jam";
 
 export type CameraStatus = "idle" | "requesting" | "loading" | "ready" | "error";
 export type CameraError = "unsupported" | "secure" | "permission" | "busy" | "vision" | "unknown";
 export type StudioMode = "air" | "touch";
 
-const INITIAL_VISION: VisionSnapshot = { hands: [], pose: null, fps: 0, timestamp: 0 };
+const INITIAL_VISION: VisionSnapshot = { hands: [], pose: null, markers: emptyStickMarkers(), fps: 0, timestamp: 0 };
 const INITIAL_CONTROL: AudioControl = {
   frequency: 440,
   secondaryFrequency: 0,
@@ -29,6 +31,15 @@ function safeWrite<T>(write: () => T): T | undefined {
   } catch {
     return undefined;
   }
+}
+
+function bowMarkerCenter(markers: StickMarkers): MarkerPoint | null {
+  if (!markers.bowFrog || !markers.bowTip) return null;
+  return {
+    x: (markers.bowFrog.x + markers.bowTip.x) / 2,
+    y: (markers.bowFrog.y + markers.bowTip.y) / 2,
+    confidence: Math.min(markers.bowFrog.confidence, markers.bowTip.confidence),
+  };
 }
 
 function classifyCameraError(error: unknown): CameraError {
@@ -56,7 +67,7 @@ function makeTouchNote(stringIndex: number, midi: number) {
   };
 }
 
-export function useStudio() {
+export function useStudio(sendJam?: (packet: JamPerformancePacket) => void) {
   const [settings, setSettings] = useState<StudioSettings>(() => loadSettings());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -75,6 +86,9 @@ export function useStudio() {
   const [performanceState, setPerformanceState] = useState<PerformanceState>(() => emptyPerformanceState());
   const [sessionStats, setSessionStats] = useState<SessionStats>(() => ({ durationSeconds: 0, bowedSeconds: 0, notesPlayed: 0, bowDirectionChanges: 0, stringsUsed: { G: 0, D: 0, A: 0, E: 0 } }));
   const [sessions, setSessions] = useState<SavedSession[]>(() => loadSessions());
+  const [recordingEnabled, setRecordingEnabled] = useState(false);
+  const [recording, setRecording] = useState<RecordedNote[]>([]);
+  const [isReplaying, setIsReplaying] = useState(false);
   const [mode, setMode] = useState<StudioMode>("air");
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
@@ -101,9 +115,69 @@ export function useStudio() {
   const handsRef = useRef<DetectedHand[]>([]);
   const cameraRequestRef = useRef(0);
   const skipNextSettingsPersistRef = useRef(false);
+  const recordingEnabledRef = useRef(false);
+  const recordedNotesRef = useRef<RecordedNote[]>([]);
+  const activeRecordedNoteRef = useRef<RecordedNote | null>(null);
+  const recordingStartedAtRef = useRef<number | null>(null);
+  const lastMovementSampleAtRef = useRef(0);
+  const lastRecordingUiUpdateRef = useRef(0);
+  const isReplayingRef = useRef(false);
+  const replayTimersRef = useRef<number[]>([]);
+
+  const finishCurrentRecording = useCallback((elapsedMs: number) => {
+    const active = activeRecordedNoteRef.current;
+    if (!active) return;
+    const durationMs = Math.max(active.durationMs, Math.min(120_000, elapsedMs - active.startedAt));
+    recordedNotesRef.current = [...recordedNotesRef.current, { ...active, durationMs }].slice(-2000);
+    activeRecordedNoteRef.current = null;
+    setRecording([...recordedNotesRef.current]);
+  }, []);
+
+  const recordPerformanceFrame = useCallback((note: FingerNote | null, bow: BowMovement, timestamp: number) => {
+    if (!recordingEnabledRef.current) return;
+    const startedAt = recordingStartedAtRef.current ?? timestamp;
+    recordingStartedAtRef.current = startedAt;
+    const elapsedMs = Math.max(0, timestamp - startedAt);
+    if (!note || !bow.active || bow.speed <= 0) {
+      finishCurrentRecording(elapsedMs);
+      return;
+    }
+    const active = activeRecordedNoteRef.current;
+    const noteKey = `${Math.round(note.midi)}:${note.stringName}`;
+    const activeKey = active ? `${Math.round(active.midi)}:${active.stringName}` : "";
+    if (!active || activeKey !== noteKey) {
+      finishCurrentRecording(elapsedMs);
+      activeRecordedNoteRef.current = {
+        midi: note.midi,
+        startedAt: Math.min(120_000, elapsedMs),
+        durationMs: 0,
+        stringName: note.stringName,
+        movement: [],
+      };
+      lastMovementSampleAtRef.current = timestamp - 100;
+    }
+    const current = activeRecordedNoteRef.current!;
+    current.durationMs = Math.max(0, Math.min(120_000, elapsedMs - current.startedAt));
+    if (timestamp - lastMovementSampleAtRef.current >= 90 && (current.movement?.length ?? 0) < 600) {
+      current.movement?.push({
+        atMs: Math.max(0, Math.min(120_000, elapsedMs - current.startedAt)),
+        direction: bow.direction === 1 ? 1 : bow.direction === -1 ? -1 : 0,
+        speed: Math.max(0, Math.min(1, bow.speed)),
+        pressure: Math.max(0, Math.min(1, bow.pressureProxy)),
+      });
+      lastMovementSampleAtRef.current = timestamp;
+    }
+    if (timestamp - lastRecordingUiUpdateRef.current > 900) {
+      lastRecordingUiUpdateRef.current = timestamp;
+      setRecording([...recordedNotesRef.current, { ...current, movement: [...(current.movement ?? [])] }]);
+    }
+  }, [finishCurrentRecording]);
 
   const ensureAudio = useCallback(async () => {
-    if (!audioRef.current) audioRef.current = new BowedStringAudio();
+    if (!audioRef.current) {
+      audioRef.current = new BowedStringAudio();
+      audioRef.current.setTonePreset(settingsRef.current.tonePreset);
+    }
     try {
       await audioRef.current.unlock();
       setAudioReady(true);
@@ -121,6 +195,12 @@ export function useStudio() {
     fingerboardRef.current = new FingerboardInterpreter(TUNINGS[settingsRef.current.tuningPreset]);
     bowTrackerRef.current = new BowMotionTracker();
     lastSavedRef.current = false;
+    recordingEnabledRef.current = false;
+    recordedNotesRef.current = [];
+    activeRecordedNoteRef.current = null;
+    recordingStartedAtRef.current = null;
+    setRecordingEnabled(false);
+    setRecording([]);
     setPerformanceState(emptyPerformanceState());
     setSessionStats(musicRef.current.summary());
   }, []);
@@ -139,12 +219,13 @@ export function useStudio() {
     safeWrite(() => saveSettings(next));
     const handednessChanged = patch.handedness !== undefined && patch.handedness !== previous.handedness;
     const mirrorChanged = patch.mirror !== undefined && patch.mirror !== previous.mirror;
-    if (handednessChanged || mirrorChanged) {
-      updateCalibration(emptyCalibration(next.handedness));
-      bowTrackerRef.current.reset();
-    }
+    const trackingModeChanged = patch.trackingMode !== undefined && patch.trackingMode !== previous.trackingMode;
+    const markerCalibrationChanged = trackingModeChanged && ((previous.trackingMode === "hands") !== (next.trackingMode === "hands"));
+    if (handednessChanged || mirrorChanged || markerCalibrationChanged) updateCalibration(emptyCalibration(next.handedness));
+    if (handednessChanged || mirrorChanged || trackingModeChanged) bowTrackerRef.current.reset();
     if (patch.tuningPreset) fingerboardRef.current.setTuning(TUNINGS[patch.tuningPreset]);
     const current = audioControlRef.current;
+    audioRef.current?.setTonePreset(next.tonePreset);
     audioRef.current?.setControl({ ...current, volume: next.volume, reverb: next.reverb });
   }, [updateCalibration]);
 
@@ -171,14 +252,27 @@ export function useStudio() {
   }, []);
 
   const completeSession = useCallback((exercise = "free play") => {
+    if (recordingEnabledRef.current) {
+      const elapsed = recordingStartedAtRef.current === null ? 0 : performance.now() - recordingStartedAtRef.current;
+      finishCurrentRecording(elapsed);
+      recordingEnabledRef.current = false;
+      recordingStartedAtRef.current = null;
+      setRecordingEnabled(false);
+    }
     const summary = musicRef.current.summary();
     if (summary.notesPlayed > 0 && !lastSavedRef.current) {
-      const next = safeWrite(() => saveSession({ ...summary, savedAt: new Date().toISOString(), exercise }));
+      const recorded = recordedNotesRef.current;
+      const next = safeWrite(() => saveSession({
+        ...summary,
+        savedAt: new Date().toISOString(),
+        exercise,
+        ...(recorded.length ? { recording: recorded } : {}),
+      }));
       if (next) setSessions(next);
       lastSavedRef.current = true;
     }
     return summary;
-  }, []);
+  }, [finishCurrentRecording]);
 
   const startCamera = useCallback(async (exercise = "free play"): Promise<boolean> => {
     if (streamRef.current) {
@@ -237,6 +331,7 @@ export function useStudio() {
   const stopCamera = useCallback((exercise = "free play") => {
     cameraRequestRef.current += 1;
     completeSession(exercise);
+    sendJam?.({ type: "performance", active: false, midi: null, bowSpeed: 0, bowDirection: 0, pressure: 0.45 });
     stopVisionWorker();
     const current = streamRef.current;
     streamRef.current = null;
@@ -253,11 +348,12 @@ export function useStudio() {
     audioControlRef.current = silent;
     audioRef.current?.setControl(silent);
     setPerformanceState(emptyPerformanceState());
-  }, [completeSession, stopVisionWorker]);
+  }, [completeSession, sendJam, stopVisionWorker]);
 
   const startTouch = useCallback((exercise = "free play") => {
     cameraRequestRef.current += 1;
     completeSession(exercise);
+    sendJam?.({ type: "performance", active: false, midi: null, bowSpeed: 0, bowDirection: 0, pressure: 0.45 });
     stopVisionWorker();
     const current = streamRef.current;
     streamRef.current = null;
@@ -272,7 +368,7 @@ export function useStudio() {
     resetSession();
     // Create/resume Web Audio directly in the click handler for mobile autoplay policies.
     void ensureAudio();
-  }, [completeSession, ensureAudio, resetSession, stopVisionWorker]);
+  }, [completeSession, ensureAudio, resetSession, sendJam, stopVisionWorker]);
 
   const switchCamera = useCallback(async (facing: CameraFacing) => {
     const wasActive = Boolean(streamRef.current) || cameraStatus === "requesting" || cameraStatus === "loading";
@@ -315,8 +411,24 @@ export function useStudio() {
     }
   }, [cameraStatus, stopVisionWorker, updateSettings]);
 
-  const captureCalibrationAnchor = useCallback((anchor: CalibrationAnchor): "captured" | "need-hand" | "too-close" => {
+  const captureCalibrationAnchor = useCallback((anchor: CalibrationAnchor): "captured" | "need-hand" | "need-marker" | "too-close" => {
     const currentSettings = settingsRef.current;
+    if (currentSettings.trackingMode !== "hands") {
+      const marker = anchor === "nut"
+        ? visionRef.current.markers.nut
+        : anchor === "bridge"
+          ? visionRef.current.markers.bridge
+          : anchor === "bow-start"
+            ? visionRef.current.markers.bowFrog
+            : visionRef.current.markers.bowTip;
+      if (!marker || marker.confidence < 0.2) return "need-marker";
+      try {
+        updateCalibration(captureAnchor(calibrationRef.current, anchor, [marker.x, marker.y]));
+        return "captured";
+      } catch (error) {
+        return error instanceof Error && error.message === "too-close" ? "too-close" : "need-marker";
+      }
+    }
     const side = anchor === "nut" || anchor === "bridge"
       ? violinHandSide(currentSettings.handedness)
       : bowHandSide(currentSettings.handedness);
@@ -337,29 +449,38 @@ export function useStudio() {
   }, [updateCalibration]);
 
   const playTouch = useCallback((stringIndex: number, progress: number) => {
-    if (!audioRef.current) audioRef.current = new BowedStringAudio();
+    if (!audioRef.current) {
+      audioRef.current = new BowedStringAudio();
+      audioRef.current.setTonePreset(settingsRef.current.tonePreset);
+    }
     if (audioRef.current.state !== "running") void audioRef.current.unlock().then(() => setAudioReady(true)).catch(() => setAudioError(true));
     const currentSettings = settingsRef.current;
     const midi = touchMidi(TUNINGS[currentSettings.tuningPreset][stringIndex], progress) + currentSettings.tuningCents / 100;
     const note = makeTouchNote(stringIndex, midi);
     const bow = { active: true, direction: 1, speed: 0.7, velocity: 0.7, acceleration: 0, pressureProxy: 0.55, confidence: 1 };
-    const [nextState, nextControl] = musicRef.current.update(note, bow, performance.now() / 1000, currentSettings);
+    const timestamp = performance.now();
+    const [nextState, nextControl] = musicRef.current.update(note, bow, timestamp / 1000, currentSettings);
+    recordPerformanceFrame(nextState.playing ? note : null, bow, timestamp);
+    sendJam?.({ type: "performance", active: nextState.playing, midi: nextState.playing ? nextState.midi : null, bowSpeed: nextState.bowSpeed, bowDirection: nextState.playing ? bow.direction as -1 | 0 | 1 : 0, pressure: bow.pressureProxy });
     audioControlRef.current = nextControl;
-    audioRef.current.setControl(mutedRef.current ? { ...nextControl, active: false, bowSpeed: 0 } : nextControl);
+    if (!isReplayingRef.current) audioRef.current.setControl(mutedRef.current ? { ...nextControl, active: false, bowSpeed: 0 } : nextControl);
     setPerformanceState(nextState);
     const now = performance.now();
     if (now - lastStatsUpdateRef.current > 350) {
       lastStatsUpdateRef.current = now;
       setSessionStats(musicRef.current.summary());
     }
-  }, []);
+  }, [recordPerformanceFrame, sendJam]);
 
   const stopTouch = useCallback(() => {
-    const [nextState, nextControl] = musicRef.current.update(null, emptyBowMovement(), performance.now() / 1000, settingsRef.current);
+    const timestamp = performance.now();
+    const [nextState, nextControl] = musicRef.current.update(null, emptyBowMovement(), timestamp / 1000, settingsRef.current);
+    recordPerformanceFrame(null, emptyBowMovement(), timestamp);
+    sendJam?.({ type: "performance", active: false, midi: null, bowSpeed: 0, bowDirection: 0, pressure: 0.45 });
     audioControlRef.current = nextControl;
-    audioRef.current?.setControl(nextControl);
+    if (!isReplayingRef.current) audioRef.current?.setControl(nextControl);
     setPerformanceState(nextState);
-  }, []);
+  }, [recordPerformanceFrame, sendJam]);
 
   const toggleMute = useCallback(() => {
     const next = !mutedRef.current;
@@ -370,7 +491,10 @@ export function useStudio() {
   }, []);
 
   const testSound = useCallback(async () => {
-    if (!audioRef.current) audioRef.current = new BowedStringAudio();
+    if (!audioRef.current) {
+      audioRef.current = new BowedStringAudio();
+      audioRef.current.setTonePreset(settingsRef.current.tonePreset);
+    }
     try {
       setAudioError(false);
       await audioRef.current.testNote(settingsRef.current.volume, settingsRef.current.reverb);
@@ -380,6 +504,78 @@ export function useStudio() {
       setAudioError(true);
     }
   }, []);
+
+  const toggleRecording = useCallback(() => {
+    if (recordingEnabledRef.current) {
+      const elapsed = recordingStartedAtRef.current === null ? 0 : performance.now() - recordingStartedAtRef.current;
+      finishCurrentRecording(elapsed);
+      recordingEnabledRef.current = false;
+      recordingStartedAtRef.current = null;
+      setRecordingEnabled(false);
+      setRecording([...recordedNotesRef.current]);
+      return;
+    }
+    recordedNotesRef.current = [];
+    activeRecordedNoteRef.current = null;
+    recordingStartedAtRef.current = null;
+    lastMovementSampleAtRef.current = 0;
+    setRecording([]);
+    recordingEnabledRef.current = true;
+    setRecordingEnabled(true);
+  }, [finishCurrentRecording]);
+
+  const stopReplay = useCallback(() => {
+    replayTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    replayTimersRef.current = [];
+    isReplayingRef.current = false;
+    setIsReplaying(false);
+    if (audioRef.current) {
+      audioRef.current.setControl({ ...INITIAL_CONTROL, volume: settingsRef.current.volume, reverb: settingsRef.current.reverb });
+    }
+  }, []);
+
+  const replayRecording = useCallback(async (notes: RecordedNote[]) => {
+    if (!notes.length || !(await ensureAudio())) return;
+    stopReplay();
+    isReplayingRef.current = true;
+    setIsReplaying(true);
+    let latestEnd = 0;
+    const schedule = (atMs: number, callback: () => void) => {
+      const timer = window.setTimeout(callback, Math.max(0, Math.min(120_000, atMs)));
+      replayTimersRef.current.push(timer);
+    };
+    const sorted = [...notes].sort((a, b) => a.startedAt - b.startedAt).slice(0, 2000);
+    for (const note of sorted) {
+      const startAt = Math.max(0, Math.min(120_000, note.startedAt));
+      const duration = Math.max(80, Math.min(120_000, note.durationMs));
+      const endAt = Math.min(120_000, startAt + duration);
+      const movement = note.movement?.length ? note.movement.slice(0, 600) : [{ atMs: 0, direction: 1 as const, speed: 0.58, pressure: 0.5 }];
+      const applyMovement = (frame: NonNullable<RecordedNote["movement"]>[number]) => {
+        const speed = frame.speed > 0 ? frame.speed : 0.34;
+        audioRef.current?.setControl({
+          ...INITIAL_CONTROL,
+          frequency: midiToHz(note.midi + settingsRef.current.tuningCents / 100),
+          active: true,
+          bowSpeed: speed,
+          bowDirection: frame.direction,
+          pressureProxy: frame.pressure,
+          volume: settingsRef.current.volume,
+          reverb: settingsRef.current.reverb,
+        });
+      };
+      schedule(startAt, () => applyMovement(movement[0]));
+      movement.slice(1).forEach((frame) => schedule(startAt + Math.min(duration, frame.atMs), () => applyMovement(frame)));
+      schedule(endAt, () => audioRef.current?.setControl({ ...INITIAL_CONTROL, volume: settingsRef.current.volume, reverb: settingsRef.current.reverb }));
+      latestEnd = Math.max(latestEnd, endAt);
+    }
+    const finishTimer = window.setTimeout(() => {
+      replayTimersRef.current = [];
+      isReplayingRef.current = false;
+      setIsReplaying(false);
+      audioRef.current?.setControl({ ...INITIAL_CONTROL, volume: settingsRef.current.volume, reverb: settingsRef.current.reverb });
+    }, latestEnd + 80);
+    replayTimersRef.current.push(finishTimer);
+  }, [ensureAudio, stopReplay]);
 
   const triggerClick = useCallback((accented = false) => {
     audioRef.current?.triggerClick(accented);
@@ -474,6 +670,7 @@ export function useStudio() {
       const currentVision: VisionSnapshot = {
         hands: message.hands,
         pose: message.pose,
+        markers: message.markers,
         fps: message.fps,
         timestamp: message.timestamp,
       };
@@ -485,10 +682,20 @@ export function useStudio() {
       const bowHand = handForSide(currentVision.hands, bowHandSide(currentSettings.handedness), currentSettings.mirror);
       const nowSeconds = message.timestamp / 1000;
       const finger = fingerboardRef.current.update(instrument, calibrationRef.current, nowSeconds);
-      const bow = bowTrackerRef.current.update(bowHand, calibrationRef.current, nowSeconds, currentVision.pose, bowHandSide(currentSettings.handedness));
+      const bow = bowTrackerRef.current.update(
+        bowHand,
+        calibrationRef.current,
+        nowSeconds,
+        currentVision.pose,
+        bowHandSide(currentSettings.handedness),
+        currentSettings.trackingMode === "hands" ? null : bowMarkerCenter(currentVision.markers),
+        currentSettings.trackingMode,
+      );
       const [nextState, nextControl] = musicRef.current.update(finger, bow, nowSeconds, currentSettings);
+      recordPerformanceFrame(nextState.playing ? finger : null, bow, message.timestamp);
+      sendJam?.({ type: "performance", active: nextState.playing, midi: nextState.playing ? nextState.midi : null, bowSpeed: nextState.bowSpeed, bowDirection: nextState.playing ? bow.direction as -1 | 0 | 1 : 0, pressure: bow.pressureProxy });
       audioControlRef.current = nextControl;
-      audioRef.current?.setControl(mutedRef.current ? { ...nextControl, active: false, bowSpeed: 0 } : nextControl);
+      if (!isReplayingRef.current) audioRef.current?.setControl(mutedRef.current ? { ...nextControl, active: false, bowSpeed: 0 } : nextControl);
 
       const now = performance.now();
       if (now - lastUiUpdateRef.current >= 85) {
@@ -558,6 +765,7 @@ export function useStudio() {
       handModel: `${origin}/models/hand_landmarker.task`,
       poseModel: `${origin}/models/pose_landmarker_lite.task`,
       poseAssist: settingsRef.current.poseAssist,
+      stickAssist: settingsRef.current.trackingMode !== "hands",
     } satisfies WorkerInput);
 
     return () => {
@@ -581,7 +789,13 @@ export function useStudio() {
         streamRef.current = null;
       }
     };
-  }, [stream, updateSettings]);
+  }, [stream, updateSettings, recordPerformanceFrame, sendJam]);
+
+  useEffect(() => {
+    if (cameraStatus === "ready" && workerRef.current) {
+      workerRef.current.postMessage({ type: "markers", enabled: settings.trackingMode !== "hands" } satisfies WorkerInput);
+    }
+  }, [cameraStatus, settings.trackingMode]);
 
   useEffect(() => {
     if (cameraStatus === "ready" && settings.poseAssist && workerRef.current && !poseEnabled) {
@@ -612,6 +826,8 @@ export function useStudio() {
     cameraRequestRef.current += 1;
     const current = streamRef.current;
     current?.getTracks().forEach((track) => track.stop());
+    replayTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    replayTimersRef.current = [];
     void audioRef.current?.dispose();
   }, []);
 
@@ -632,6 +848,7 @@ export function useStudio() {
     resetSession();
     const silent = { ...INITIAL_CONTROL, volume: defaults.volume, reverb: defaults.reverb };
     audioControlRef.current = silent;
+    audioRef.current?.setTonePreset(defaults.tonePreset);
     audioRef.current?.setControl(silent);
   }, [resetSession]);
 
@@ -650,6 +867,9 @@ export function useStudio() {
     performance: performanceState,
     sessionStats,
     sessions,
+    recordingEnabled,
+    recording,
+    isReplaying,
     mode,
     muted,
     audioReady,
@@ -665,6 +885,9 @@ export function useStudio() {
     stopTouch,
     toggleMute,
     testSound,
+    toggleRecording,
+    replayRecording,
+    stopReplay,
     triggerClick,
     unlockAudio: ensureAudio,
     completeSession,
