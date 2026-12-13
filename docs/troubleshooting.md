@@ -48,6 +48,10 @@ The UI can still show camera and tracking feedback if output fails, but it canno
 - A 100 ms movement grace and approximately 115 ms release envelope are intentional to avoid chattering/clicks. A brief tail after the bow stops is expected.
 - If the bow hand is occluded but the forearm/wrist remains visible, pose landmarks may help; the fingerboard hand must still be tracked for a note.
 
+## The standalone Windows app shows an error dialog or will not start
+
+The one-file Windows build bundles Python, the declared package dependencies, and the model assets. It still requires a working webcam, Windows camera privacy permission, and a local audio output. If the camera is missing/blocked or a native component fails to load, the app shows a startup dialog; connect/enable the device and relaunch. If a model-missing error appears, re-download the executable from the official [Releases page](https://github.com/saadati-mohammad/hand-tracker/releases/latest) rather than installing packages manually. The executable is unsigned, so SmartScreen may show a first-run warning; only use a copy obtained from the official repository.
+
 ## The application window does not open
 
 Install/use the GUI-enabled `opencv-contrib-python` package rather than a headless-only build. On Linux, a desktop display server and the appropriate OpenCV GL dependencies must be present. A headless server can run unit tests and render frames to arrays, but cannot display the interactive window.

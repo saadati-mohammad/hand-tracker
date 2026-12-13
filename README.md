@@ -11,7 +11,8 @@
 - **Sound:** generated locally by a polyphonic, harmonic bowed-string model. No SoundFont or third-party samples are bundled.
 - **Interface:** desktop OpenCV window with welcome, live performance, calibration, practice, settings, and session-summary screens.
 - **Network:** no network connection is used during normal play.
-- **Current platform scope:** Python 3.10+ with a desktop display, a webcam, and a working local audio output. Camera, graphics, and PortAudio behavior still depends on operating-system drivers.
+- **Standalone launch:** a Windows x64 one-file `.exe` bundles Python, the vision/audio dependencies, and all model assets. Double-click it; no Python or pip installation is required. A webcam and audio output are still physical hardware requirements.
+- **Source platform scope:** Python 3.10+ with a desktop display, a webcam, and local audio output. Camera, graphics, permissions, and device drivers remain operating-system dependent.
 
 ## Visual showcase
 
@@ -48,6 +49,7 @@ Regenerate with `python docs/render_ui_previews.py`; the script labels all conte
 
 - [Visual showcase](#visual-showcase)
 - [Install](#install)
+- [One-file Windows app](#one-file-windows-app)
 - [Quick start](#quick-start)
 - [First calibration](#first-calibration)
 - [How to play](#how-to-play)
@@ -62,9 +64,15 @@ Regenerate with `python docs/render_ui_previews.py`; the script labels all conte
 - [Roadmap](#roadmap)
 - [Credits and licensing](#credits-and-licensing)
 
+## One-file Windows app
+
+**To just run the program, download [Air Violin Studio for Windows](https://github.com/saadati-mohammad/hand-tracker/releases/latest/download/Air%20Violin%20Studio.exe) and double-click the single `.exe`.** It opens the studio directly, without a terminal/console window or separate model/dependency installs. The native window's **X** button or **Q** cleanly closes the app and releases the camera/audio resources.
+
+The standalone build targets **64-bit Windows** and bundles Python, the Python packages, and all MediaPipe model assets. It still requires a working webcam, local audio output, and permission to use the camera. The executable is currently unsigned, so Windows SmartScreen may show a first-run warning; download it only from this repository's official Releases page. For Linux/macOS, use the source installation below.
+
 ## Install
 
-### Requirements
+### Requirements for source installation
 
 - Python 3.10 or newer.
 - A desktop session that supports OpenCV HighGUI.
@@ -202,6 +210,7 @@ Practice feedback compares the mapped virtual pitch to the next target. It is no
 | `V` | Open session summary |
 | `Esc` | Return to welcome from another screen; quit from welcome |
 | `Q` | Quit from any screen |
+| Native window **X** | Close the application and release devices |
 
 ### Calibration
 
@@ -285,6 +294,10 @@ hand_tracker/
   recorder.py       Explicit video and landmark export
   app.py            Original generic tracker (available with --legacy)
   paths.py          Source, installation and bundle asset lookup
+packaging/
+  launcher.py       GUI-safe PyInstaller entry point and packaged smoke test
+tools/
+  build_standalone.py Build, bundle and smoke-test a one-file native executable
 tests/
   test_audio.py      Offline synthesis and release behavior
   test_instrument.py Calibration, pitch, handedness, bow and vibrato logic
@@ -309,7 +322,7 @@ Press **V** during a performance to see session duration, bowed time, note chang
 
 - MediaPipe inference runs locally. The application does not send camera frames, landmarks, calibration, or practice data to a server.
 - Camera preview is active while the studio is open, but **recording is off by default**.
-- `R` explicitly starts/stops camera-video recording; `E` explicitly starts/stops landmark CSV/JSON export. Files go to `recordings/` by default (or `--outdir DIR`). The application does not record microphone/audio output.
+- `R` explicitly starts/stops camera-video recording; `E` explicitly starts/stops landmark CSV/JSON export. Source runs save to `recordings/` by default; the standalone Windows app uses `%APPDATA%/Air Violin Studio/recordings`. `--outdir DIR` can override it. The application does not record microphone/audio output.
 - Settings, calibration, and recent-session summaries are saved under the platform's user config directory (`$XDG_CONFIG_HOME/air-violin-studio` on Linux, `~/Library/Application Support/Air Violin Studio` on macOS, `%APPDATA%/Air Violin Studio` on Windows). Set `AIR_VIOLIN_HOME` to override it.
 - Use `Q` to quit; active audio voices are released and camera/model resources are closed.
 
@@ -319,9 +332,9 @@ With the project dependencies installed:
 
 ```bash
 python -m unittest discover -s tests -v
-ruff check hand_tracker tests docs/render_ui_previews.py
-ruff format --check hand_tracker/audio.py hand_tracker/calibration.py hand_tracker/instrument.py hand_tracker/music.py hand_tracker/paths.py hand_tracker/practice.py hand_tracker/settings.py hand_tracker/storage.py hand_tracker/studio.py hand_tracker/studio_render.py hand_tracker/tracking.py tests/test_audio.py tests/test_instrument.py tests/test_paths.py tests/test_studio.py docs/render_ui_previews.py
-python -m compileall -q hand_tracker tests docs/render_ui_previews.py
+ruff check hand_tracker tests docs/render_ui_previews.py packaging/launcher.py tools/build_standalone.py
+ruff format --check hand_tracker/audio.py hand_tracker/calibration.py hand_tracker/instrument.py hand_tracker/music.py hand_tracker/paths.py hand_tracker/practice.py hand_tracker/settings.py hand_tracker/storage.py hand_tracker/studio.py hand_tracker/studio_render.py hand_tracker/tracking.py tests/test_audio.py tests/test_instrument.py tests/test_paths.py tests/test_studio.py docs/render_ui_previews.py packaging/launcher.py tools/build_standalone.py
+python -m compileall -q hand_tracker tests docs/render_ui_previews.py packaging/launcher.py tools/build_standalone.py
 ```
 
 The tests use synthetic landmarks, a fake camera/tracker, offline DSP, and headless rendering. They do not require a webcam, PortAudio device, or GUI window. Physical camera/audio validation was not possible in the build environment; see [known limitations](#known-limitations).
@@ -363,5 +376,6 @@ Computer vision uses MediaPipe Tasks and OpenCV; numerical synthesis uses NumPy 
 - [Architecture](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Development](docs/development.md)
+- [Standalone packaging](docs/standalone.md)
 
 **Make a gesture. Shape a note. Draw a bow through open air.**

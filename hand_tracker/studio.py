@@ -575,12 +575,26 @@ class StudioApp:
             self.practice.metronome = False
         self._enter_page("home")
 
+    @staticmethod
+    def _window_visible() -> bool:
+        """Return false when the native close button has destroyed the window."""
+        try:
+            visibility = cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE)
+            # Some backends report -1 for an unsupported property; only an
+            # explicit zero means the close button hid the window.
+            return visibility != 0
+        except Exception:
+            return False
+
     def run(self) -> dict:
         self.open()
         print("Air Violin Studio -- Enter play - P practice - C calibrate - S settings - Esc back - Q quit")
         self._session_started = time.monotonic()
+        window_created = False
         try:
             while True:
+                if window_created and not self._window_visible():
+                    break
                 now = time.monotonic()
                 snapshot = self.worker.latest() if self.worker is not None else None
                 if snapshot is not None and snapshot.sequence != self._last_sequence:
@@ -646,8 +660,9 @@ class StudioApp:
                     hands_count=self._hands_count,
                 )
                 cv2.imshow(WINDOW, canvas)
+                window_created = True
                 key = cv2.waitKey(1) & 0xFF
-                if not self._handle_key(key):
+                if not self._handle_key(key) or not self._window_visible():
                     break
         except KeyboardInterrupt:
             pass

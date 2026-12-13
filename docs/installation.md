@@ -1,6 +1,12 @@
 # Installation
 
-Air Violin Studio is a Python desktop application. It needs OpenCV's GUI-enabled build, MediaPipe's native runtime, a webcam driver, and PortAudio for sound output. The three MediaPipe Tasks models and face mesh map are already included in the repository/package; normal gameplay does not download models.
+Air Violin Studio is a desktop application. The simplest option on Windows is its standalone, single-file executable; source installation is available for Linux, macOS, and development. Camera and audio hardware/drivers remain necessary on every platform.
+
+## Windows one-file app (no Python install)
+
+Download [Air Violin Studio.exe from the latest release](https://github.com/saadati-mohammad/hand-tracker/releases/latest/download/Air%20Violin%20Studio.exe), save it, and double-click it. It includes the Python runtime, application dependencies, and MediaPipe models. No terminal, `pip`, separate model download, or multi-step installer is needed. The app uses one main window; click its **X** or press **Q** to close it cleanly.
+
+The executable is 64-bit Windows and is not code-signed yet. Windows SmartScreen can show a first-run warning; only download it from the official repository release page. Allow camera access in Windows privacy settings and connect speakers/headphones. The executable cannot supply physical camera/audio devices or operating-system permissions.
 
 ## Python environment
 
