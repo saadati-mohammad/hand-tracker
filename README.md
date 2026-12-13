@@ -66,7 +66,7 @@ Regenerate with `python docs/render_ui_previews.py`; the script labels all conte
 
 ## One-file Windows app
 
-**To just run the program, download [Air Violin Studio for Windows](https://github.com/saadati-mohammad/hand-tracker/releases/latest/download/Air%20Violin%20Studio.exe) and double-click the single `.exe`.** It opens the studio directly, without a terminal/console window or separate model/dependency installs. The native window's **X** button or **Q** cleanly closes the app and releases the camera/audio resources.
+**To just run the program, download [Air Violin Studio for Windows](https://github.com/saadati-mohammad/hand-tracker/releases/latest/download/Air.Violin.Studio.exe) and double-click the single `.exe`.** It opens the studio directly, without a terminal/console window or separate model/dependency installs. The native window's **X** button or **Q** cleanly closes the app and releases the camera/audio resources.
 
 The standalone build targets **64-bit Windows** and bundles Python, the Python packages, and all MediaPipe model assets. It still requires a working webcam, local audio output, and permission to use the camera. The executable is currently unsigned, so Windows SmartScreen may show a first-run warning; download it only from this repository's official Releases page. For Linux/macOS, use the source installation below.
 
