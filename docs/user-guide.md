@@ -2,7 +2,7 @@
 
 ## Start a session
 
-Launch `python -m hand_tracker` (or `air-violin` after installation). The camera preview appears on the welcome screen so you can check framing before playing. The application processes frames on the device. Press **Enter** for free play, **P** for practice, **C** for calibration, or **S** for settings. **Q** exits from any screen; **Esc** returns to Welcome from other screens and quits when already on Welcome.
+Launch `python -m hand_tracker` (or `air-violin` after installation), or use the [Windows one-file app](standalone.md). The camera preview appears on the welcome screen so you can check framing before playing. The application processes frames on the device. Press **Enter** for free play, **P** for practice, **C** for calibration, or **S** for settings. **Q** exits from any screen; **Esc** returns to Welcome from other screens and quits when already on Welcome. Clicking the window's native **X** also exits and cleans up the camera/audio resources.
 
 Frame the upper body, both hands, and elbows. Keep the camera stable, use even light, and leave some space around your hands. The preview is mirrored by default; the **M** setting changes that behavior and clears calibration.
 
@@ -47,4 +47,4 @@ The camera recording contains the camera frames, not a synchronized audio track.
 
 The session summary reports duration, time spent bowing, note transitions, bow direction changes, an estimated mean distance from the nearest semitone, vibrato detections, and string usage. These are application estimates from mapped hand motion, not objective measurements of physical intonation or bow technique.
 
-Settings and calibration are local JSON files. Recent session summaries are kept locally (up to 50). Video and landmark exports are stored under `recordings/` by default and are created only when their respective controls are activated.
+Settings and calibration are local JSON files. Recent session summaries are kept locally (up to 50). Source runs store video and landmark exports under `recordings/`; the standalone Windows app uses `%APPDATA%/Air Violin Studio/recordings`. Exports are created only when their respective controls are activated.
