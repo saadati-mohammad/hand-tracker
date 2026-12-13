@@ -1,4 +1,4 @@
-"""Command-line entry point for Air Violin Studio."""
+"""Command-line and packaged-app entry point for Air Violin Studio."""
 
 from __future__ import annotations
 
@@ -6,6 +6,42 @@ import argparse
 import sys
 
 from . import __version__
+
+
+def _report_startup_error(title: str, message: str) -> None:
+    """Show actionable errors in a GUI bundle, while retaining CLI diagnostics."""
+    stream = getattr(sys, "stderr", None)
+    if stream is not None:
+        try:
+            print(f"{title}: {message}", file=stream)
+        except (OSError, RuntimeError):
+            pass
+
+    if not getattr(sys, "frozen", False):
+        return
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            message_box = ctypes.windll.user32.MessageBoxW
+            message_box.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint)
+            message_box.restype = ctypes.c_int
+            message_box(None, str(message), title, 0x10 | 0x40000)
+            return
+        except Exception:
+            pass
+
+    try:
+        from tkinter import Tk, messagebox
+
+        root = Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        messagebox.showerror(title, str(message), parent=root)
+        root.destroy()
+    except Exception:
+        pass
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--camera", type=int, metavar="N", help="camera index (default: probe available cameras)")
     parser.add_argument("--width", type=int, help="requested webcam width")
     parser.add_argument("--height", type=int, help="requested webcam height")
-    parser.add_argument("--outdir", default="recordings", help="directory for explicitly recorded video/landmarks")
+    parser.add_argument("--outdir", default=None, help="directory for explicitly recorded video/landmarks")
     parser.add_argument("--no-mirror", action="store_true", help="show the unmirrored camera image")
     parser.add_argument(
         "--handedness",
@@ -34,16 +70,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _default_outdir(explicit: str | None) -> str:
+    if explicit is not None:
+        return explicit
+    if getattr(sys, "frozen", False):
+        from .storage import user_data_dir
+
+        return str(user_data_dir() / "recordings")
+    return "recordings"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    outdir = _default_outdir(args.outdir)
     try:
         from .capture import CameraError, list_cameras
     except (ImportError, OSError) as exc:
-        print(f"OpenCV could not load its native libraries: {exc}", file=sys.stderr)
+        _report_startup_error("OpenCV unavailable", f"The camera runtime could not load: {exc}")
         return 2
 
     if args.list_cameras:
-        found = list_cameras()
+        try:
+            found = list_cameras()
+        except Exception as exc:
+            _report_startup_error("Camera check failed", str(exc))
+            return 2
         if found:
             print("Available camera indices:", ", ".join(map(str, found)))
         else:
@@ -64,11 +115,11 @@ def main(argv: list[str] | None = None) -> int:
                 height=args.height,
                 camera_index=args.camera,
             )
-            App(settings, outdir=args.outdir).run()
+            App(settings, outdir=outdir).run()
         except SystemExit as exc:
             return 0 if exc.code in (None, 0) else 1
-        except (ImportError, OSError, RuntimeError, FileNotFoundError) as exc:
-            print(f"Could not start the legacy tracker: {exc}", file=sys.stderr)
+        except Exception as exc:
+            _report_startup_error("Could not start the legacy tracker", str(exc))
             return 2
         return 0
 
@@ -87,15 +138,15 @@ def main(argv: list[str] | None = None) -> int:
             settings.mirror = False
         if args.handedness is not None:
             settings.handedness = args.handedness
-        StudioApp(settings=settings, outdir=args.outdir).run()
+        StudioApp(settings=settings, outdir=outdir).run()
     except CameraError as exc:
-        print(f"Camera unavailable: {exc}", file=sys.stderr)
+        _report_startup_error("Camera unavailable", str(exc))
         return 2
     except FileNotFoundError as exc:
-        print(f"Required model or asset is missing: {exc}", file=sys.stderr)
+        _report_startup_error("Required model or asset is missing", str(exc))
         return 2
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
-        print(f"Could not start Air Violin Studio: {exc}", file=sys.stderr)
+    except Exception as exc:
+        _report_startup_error("Could not start Air Violin Studio", str(exc))
         return 2
     return 0
 

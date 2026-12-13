@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "air-violin-studio"
-version = "2.0.0"
+version = "2.1.0"
 description = "A local-first, webcam-controlled virtual violin studio"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,7 +20,7 @@ air-violin = "hand_tracker.__main__:main"
 hand-tracker = "hand_tracker.__main__:main"
 
 [project.optional-dependencies]
-dev = ["ruff>=0.6", "build>=1.2"]
+dev = ["ruff>=0.6", "build>=1.2", "pyinstaller>=6.10,<7"]
 
 [project.urls]
 Repository = "https://github.com/saadati-mohammad/hand-tracker"

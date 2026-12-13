@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from hand_tracker.calibration import CalibrationProfile
+from hand_tracker import __main__ as cli_mod
 from hand_tracker.instrument import BowMovement, FingerNote
 from hand_tracker.music import MusicController, PerformanceState
 from hand_tracker.practice import PracticeSession, midi_name
@@ -62,6 +63,16 @@ class PracticeTests(unittest.TestCase):
 
 
 class SettingsPersistenceTests(unittest.TestCase):
+    def test_packaged_recordings_default_to_the_user_data_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                mock.patch.object(cli_mod.sys, "frozen", True, create=True),
+                mock.patch("hand_tracker.storage.user_data_dir", return_value=root),
+            ):
+                self.assertEqual(Path(cli_mod._default_outdir(None)), root / "recordings")
+            self.assertEqual(cli_mod._default_outdir("custom-output"), "custom-output")
+
     def test_studio_settings_round_trip_and_clamp(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "prefs.json"
@@ -362,6 +373,7 @@ class StudioRunIntegrationTests(unittest.TestCase):
                 mock.patch.object(studio_mod, "Tracker", return_value=tracker),
                 mock.patch.object(studio_mod.cv2, "imshow"),
                 mock.patch.object(studio_mod.cv2, "destroyAllWindows"),
+                mock.patch.object(studio_mod.cv2, "getWindowProperty", return_value=1),
                 mock.patch.object(studio_mod.cv2, "waitKey", side_effect=lambda _delay: next(key_iter)),
                 mock.patch.object(app.audio, "start", return_value=False),
                 contextlib.redirect_stdout(io.StringIO()),
@@ -371,6 +383,33 @@ class StudioRunIntegrationTests(unittest.TestCase):
             self.assertTrue(cap.released)
             self.assertTrue(tracker.closed)
             self.assertTrue((root / "settings.json").exists())
+
+    def test_closing_the_window_stops_the_application_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cap = _FakeCapture()
+            tracker = _FakeTracker()
+            app = StudioApp(
+                settings=StudioSettings(),
+                outdir=root / "recordings",
+                settings_path=root / "settings.json",
+                calibration_path=root / "calibration.json",
+                session_path=root / "sessions.json",
+            )
+            with (
+                mock.patch.object(studio_mod, "open_camera", return_value=cap),
+                mock.patch.object(studio_mod, "Tracker", return_value=tracker),
+                mock.patch.object(studio_mod.cv2, "imshow"),
+                mock.patch.object(studio_mod.cv2, "destroyAllWindows"),
+                mock.patch.object(studio_mod.cv2, "waitKey", side_effect=[13]),
+                mock.patch.object(studio_mod.cv2, "getWindowProperty", side_effect=[1, 0]),
+                mock.patch.object(app.audio, "start", return_value=False),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                app.run()
+            self.assertTrue(cap.released)
+            self.assertTrue(tracker.closed)
+            self.assertEqual(app.page, "live")
 
     def test_tracking_loss_clears_stale_note_and_reports_status(self):
         with tempfile.TemporaryDirectory() as directory:
