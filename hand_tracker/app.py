@@ -136,7 +136,6 @@ class App:
 
     def _step(self, result, now: float):
         """Update all feature trackers for one frame."""
-        s = self.settings
         stats = self.stats
 
         angles = g.joint_angles(result.pose) if result.pose else None

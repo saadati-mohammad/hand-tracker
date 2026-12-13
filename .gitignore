@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+.cache/
+.ruff_cache/
 
 # Output produced by the app
 recordings/
@@ -14,3 +17,9 @@ snapshot-*.png
 build/
 dist/
 *.egg-info/
+
+# Web app build artifacts and local dependencies
+node_modules/
+web/dist/
+web/public/models/*.task
+web/public/wasm/

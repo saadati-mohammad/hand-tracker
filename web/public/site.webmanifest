@@ -1,0 +1,16 @@
+{
+  "name": "Air Violin Studio",
+  "short_name": "Air Violin",
+  "description": "Play an expressive virtual violin with your webcam. Vision and sound stay on your device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#0a0a0f",
+  "theme_color": "#0a0a0f",
+  "orientation": "any",
+  "categories": ["music", "education", "entertainment"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

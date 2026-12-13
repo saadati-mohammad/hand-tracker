@@ -1,0 +1,27 @@
+{
+  "name": "air-violin-studio-web",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "preview": "vite preview --config web/vite.config.ts",
+    "prepare:web": "node web/scripts/prepare-assets.mjs",
+    "build": "npm run prepare:web && tsc --project web/tsconfig.json --noEmit && vite build --config web/vite.config.ts",
+    "test": "vitest run --config web/vitest.config.ts",
+    "typecheck": "tsc --project web/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
