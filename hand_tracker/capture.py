@@ -7,10 +7,7 @@ import sys
 
 import cv2
 
-DEFAULT_BACKEND = cv2.CAP_DSHOW
-# DroidCam and other virtual cameras do not reliably land on index 0, and on
-# Windows a device can report isOpened() while never delivering a frame, so
-# candidates are probed with a real read() before being accepted.
+DEFAULT_BACKEND = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
 CANDIDATE_INDICES = (0, 1, 2, 3, 4)
 
 
@@ -20,63 +17,62 @@ class CameraError(RuntimeError):
 
 def _probe(index: int, backend: int) -> cv2.VideoCapture | None:
     cap = cv2.VideoCapture(index, backend)
-    if cap.isOpened():
-        ok, _ = cap.read()
-        if ok:
-            return cap
-    cap.release()
+    keep = False
+    try:
+        if cap.isOpened():
+            ok, image = cap.read()
+            if ok and image is not None and image.size:
+                keep = True
+                return cap
+    finally:
+        if not keep:
+            cap.release()
     return None
 
 
 def open_camera(index: int | None = None, backend: int = DEFAULT_BACKEND):
-    """Open a camera that actually delivers frames.
-
-    ``index`` may be given explicitly; otherwise the HAND_TRACKER_CAMERA env
-    var, a command-line argument, then the candidate list are tried in turn.
-    """
+    """Open a camera that actually delivers frames; keep the legacy overrides."""
     if index is None:
         env = os.environ.get("HAND_TRACKER_CAMERA")
         if env:
-            index = int(env)
+            try:
+                index = int(env)
+            except ValueError as exc:
+                raise CameraError("HAND_TRACKER_CAMERA must be a camera index.") from exc
     if index is None and len(sys.argv) > 1 and sys.argv[1].isdigit():
         index = int(sys.argv[1])
-
     candidates = (index,) if index is not None else CANDIDATE_INDICES
+    backends = (backend, cv2.CAP_ANY) if backend == cv2.CAP_DSHOW else (backend,)
     for candidate in candidates:
-        cap = _probe(candidate, backend)
-        if cap is not None:
-            return cap
-    raise CameraError(
-        f"No working camera found (tried {list(candidates)}). "
-        "Pass an index, e.g. --camera 2, or set HAND_TRACKER_CAMERA."
-    )
+        for item in backends:
+            try:
+                cap = _probe(candidate, item)
+            except cv2.error:
+                continue
+            if cap is not None:
+                return cap
+    raise CameraError(f"No working camera found (tried {list(candidates)}). Check permissions and camera index.")
 
 
 def list_cameras(max_index: int = 6) -> list[int]:
-    """Indices that currently produce frames. Used by the camera picker."""
     found = []
     for index in range(max_index):
-        cap = _probe(index, DEFAULT_BACKEND)
-        if cap is not None:
-            found.append(index)
-            cap.release()
+        try:
+            cap = open_camera(index)
+        except CameraError:
+            continue
+        found.append(index)
+        cap.release()
     return found
 
 
 def configure(cap, width: int | None = None, height: int | None = None):
-    """Request a resolution; the driver may ignore or clamp it."""
     if width:
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
     if height:
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-    return (
-        int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-        int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-    )
+    return actual_resolution(cap)
 
 
 def actual_resolution(cap) -> tuple[int, int]:
-    return (
-        int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-        int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-    )
+    return (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))

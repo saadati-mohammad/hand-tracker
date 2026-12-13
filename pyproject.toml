@@ -3,31 +3,34 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hand-tracker"
-version = "1.0.0"
-description = "Real-time full-body tracking: pose, hands, face, gestures and stats"
+name = "air-violin-studio"
+version = "2.0.0"
+description = "A local webcam-powered violin and practice studio"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "opencv-python>=4.9",
-    "mediapipe>=0.10",
-    "numpy>=1.24",
+    "opencv-python>=4.9,<5",
+    "mediapipe>=0.10,<2",
+    "numpy>=1.24,<3",
+    "PySide6-Essentials>=6.7,<7",
+    "sounddevice>=0.5,<1",
+    "mido>=1.3,<2",
+    "defusedxml>=0.7,<1",
 ]
 
+[project.optional-dependencies]
+soundfont = ["pyFluidSynth>=1.3.3,<2"]
+dev = ["build>=1,<2", "ruff>=0.11,<1"]
+
 [project.scripts]
+air-violin-studio = "air_violin.__main__:main"
 hand-tracker = "hand_tracker.__main__:main"
 
 [tool.setuptools]
-packages = ["hand_tracker"]
-
-[tool.setuptools.package-data]
-hand_tracker = []
+packages = ["air_violin", "hand_tracker"]
 
 [tool.setuptools.data-files]
-# The .task models and face-mesh JSON are ~17 MB, so they are declared as
-# data files at the project root rather than inside the package. From a
-# source checkout or a PyInstaller bundle they are found via paths.asset().
-"." = [
+"share/air-violin-studio/assets" = [
     "assets/face_landmarker.task",
     "assets/hand_landmarker.task",
     "assets/pose_landmarker_lite.task",
