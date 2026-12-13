@@ -46,6 +46,23 @@ describe("optional stick marker detector", () => {
     expect(markers.bowTip!.confidence).toBeGreaterThan(0.9);
   });
 
+  it("accepts a printed marker that fills a noticeable part of a low-resolution frame", () => {
+    const width = 320;
+    const height = 180;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let offset = 0; offset < rgba.length; offset += 4) {
+      rgba[offset] = 36;
+      rgba[offset + 1] = 44;
+      rgba[offset + 2] = 52;
+      rgba[offset + 3] = 255;
+    }
+    paint(rgba, width, 120, 60, 70, "#00D9C2");
+
+    const markers = detectStickMarkers(rgba, width, height, 2);
+    expect(markers.nut).not.toBeNull();
+    expect(markers.nut!.confidence).toBeGreaterThan(0.9);
+  });
+
   it("ignores a huge region of marker-like color so a bright background cannot become a stick", () => {
     const width = 100;
     const height = 80;

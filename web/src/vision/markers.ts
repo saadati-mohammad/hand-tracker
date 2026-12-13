@@ -103,7 +103,10 @@ export function detectStickMarkers(
         bestY = sumY / tail;
       }
     }
-    const maxPatch = Math.max(80, gridSize * 0.035);
+    // The printed stickers can fill a noticeable part of the camera preview at
+    // close range. Keep rejecting broad color backgrounds, but allow markers up
+    // to 12% of the sampled frame so they remain detectable during calibration.
+    const maxPatch = Math.max(80, gridSize * 0.12);
     if (bestCount >= 3 && bestCount <= maxPatch) {
       const marker: MarkerPoint = {
         x: clamp01(bestX / width),
