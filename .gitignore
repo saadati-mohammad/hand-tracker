@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+.cache/
+.ruff_cache/
 
 # Output produced by the app
 recordings/
